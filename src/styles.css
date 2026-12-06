@@ -216,6 +216,9 @@ pre, code, .mono { font-family: var(--mono); font-size: 12.5px; }
 input:not([type=checkbox]), textarea, .select { width: 100%; padding: 8px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
 input:focus, textarea:focus, .select:focus { outline: 3px solid var(--accent-ring); border-color: var(--accent); }
 textarea { resize: vertical; line-height: 1.5; }
+/* Segnaposto: stessa tinta del testo secondario, attenuata e in corsivo, così si capisce subito che non è testo scritto. */
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .55; font-style: italic; transition: opacity .15s; }
+input:focus::placeholder, textarea:focus::placeholder { opacity: .38; }
 .select { width: auto; max-width: 260px; cursor: pointer; }
 .check { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
 .check input { accent-color: var(--accent); }
