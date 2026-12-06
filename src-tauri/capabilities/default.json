@@ -1,0 +1,38 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permessi della finestra principale",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-ask",
+    "opener:default",
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "https://*/*"
+        },
+        {
+          "url": "https://*:*/*"
+        },
+        {
+          "url": "http://*"
+        },
+        {
+          "url": "http://*/*"
+        },
+        {
+          "url": "http://*:*/*"
+        }
+      ]
+    },
+    "notification:default"
+  ]
+}

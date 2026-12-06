@@ -1,0 +1,52 @@
+# Dipendenze
+node_modules/
+
+# Compilazioni
+/dist/
+/src-tauri/target/
+/src-tauri/gen/
+*.tsbuildinfo
+
+# Release: installer prodotti da "npm run release". Si caricano nelle release di GitHub, non nel repository.
+/release/
+
+# Sito: i file di deploy/ restano solo in locale e si pubblicano a mano.
+/deploy/
+
+# Chiavi, certificati e variabili d'ambiente.
+# .env.telegram resta nel repository: serve a "npm run dev:telegram" e contiene solo un indirizzo locale.
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dati di Hexagon, nel caso la cartella dati o di lavoro finisca dentro il progetto
+config.json
+config.backup-*.json
+MEMORY.md
+/.hexagon/
+/.harness/
+/.agent/
+
+# Documenti di lavoro, solo locali
+/MANUALE.md
+/PLAN.md
+/post-linkedin.txt
+
+# Strumenti personali
+.claude/settings.local.json
+.playwright-mcp/
+.vscode/
+.idea/
+
+# Log, copertura dei test e file di sistema
+*.log
+/coverage/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp

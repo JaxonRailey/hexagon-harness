@@ -1,0 +1,41 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "landing",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8790", "--bind", "127.0.0.1", "--directory", "deploy"],
+      "port": 8790
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 1420
+    },
+    {
+      "name": "mock-provider",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/mock-provider.mjs"],
+      "port": 8787
+    },
+    {
+      "name": "mock-telegram",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/mock-telegram.mjs"],
+      "port": 8788
+    },
+    {
+      "name": "mock-mcp-http",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/mock-mcp-http.mjs"],
+      "port": 8789
+    },
+    {
+      "name": "frontend-telegram",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:telegram"],
+      "port": 1420
+    }
+  ]
+}
