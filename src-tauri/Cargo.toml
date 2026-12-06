@@ -2,7 +2,7 @@
 # Nome del pacchetto diverso dai binari: se coincidesse con «hexagon», Tauri lo tratterebbe come eseguibile
 # principale e non lo metterebbe nell'installer.
 name = "hexagon-app"
-version = "1.0.0"
+version = "1.0.1"
 description = "Hexagon: chat, assistenti AI, knowledge, skill e server MCP"
 license = "MIT"
 edition = "2021"
