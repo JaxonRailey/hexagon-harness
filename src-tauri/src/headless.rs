@@ -407,6 +407,11 @@ fn supervise(job: &Job) -> Result<i32, String> {
             while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(50));
             }
+            // Se non è uscito da solo si termina il suo gruppo: i processi di supporto della WebView non restano.
+            #[cfg(unix)]
+            if matches!(child.try_wait(), Ok(None)) {
+                kill_process_group(child.id());
+            }
             let _ = child.kill();
             let _ = child.wait();
             break EXIT_INTERRUPTED;
@@ -475,9 +480,34 @@ fn install_stop_handler() {
     }
 }
 
-/// Altrove SIGINT e SIGTERM terminano hexagon: Hexagon vede lo stdin chiuso e chiude i comandi.
-#[cfg(not(windows))]
-fn install_stop_handler() {}
+/// macOS e Linux: SIGINT (Ctrl+C), SIGTERM e SIGHUP (terminale chiuso) avviano la stessa chiusura ordinata
+/// di Windows: il ciclo di `supervise` chiude lo stdin, aspetta e, se serve, termina il gruppo di processi.
+/// Il gestore fa solo una scrittura atomica, l'unica cosa sicura in un gestore di segnali.
+#[cfg(unix)]
+fn install_stop_handler() {
+    extern "C" fn handler(_signal: libc::c_int) {
+        STOP.store(true, Ordering::SeqCst);
+    }
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: il gestore è una funzione statica valida per tutta la vita del processo.
+        unsafe {
+            libc::signal(signal, handler as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        }
+    }
+}
+
+/// Termina Hexagon e tutto ciò che ha avviato nel suo gruppo (processi di supporto della WebView compresi).
+/// `supervise` lo avvia come capogruppo (`process_group(0)`), quindi il gruppo ha il suo stesso pid.
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return;
+    }
+    // SAFETY: invia un segnale al gruppo; un gruppo che non esiste più dà solo un errore ignorato.
+    unsafe {
+        libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // hexagon-gui --headless: lato app
@@ -634,8 +664,19 @@ fn process_alive(pid: u32) -> bool {
     }
 }
 
-/// Fuori da Windows non si controlla: meglio lasciare una cartella in più che toccarne una in uso.
-#[cfg(not(windows))]
+/// macOS e Linux: `kill(pid, 0)` non invia nulla, dice solo se il processo esiste (EPERM = esiste, è di altri).
+/// Nel dubbio si risponde «vivo»: meglio lasciare una cartella in più che toccarne una in uso.
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return true;
+    }
+    // SAFETY: segnale 0, nessun effetto sul processo.
+    let result = unsafe { libc::kill(pid as i32, 0) };
+    result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(not(any(windows, unix)))]
 fn process_alive(_pid: u32) -> bool {
     true
 }

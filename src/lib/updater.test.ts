@@ -15,7 +15,16 @@ vi.mock("./backend", () => ({
   }),
 }));
 
-const { checkUpdate, compareVersions, downloadVerified, parseManifest, verifyManifest } = await import("./updater");
+const { canSelfUpdate, checkUpdate, compareVersions, downloadVerified, parseManifest, verifyManifest } = await import("./updater");
+
+describe("canSelfUpdate", () => {
+  it("installa da solo solo su Windows", () => {
+    expect(canSelfUpdate("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/120")).toBe(true);
+    expect(canSelfUpdate("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe(false);
+    expect(canSelfUpdate("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15")).toBe(false);
+    expect(canSelfUpdate("")).toBe(true);
+  });
+});
 
 const keys = generateKeys() as { privatePem: string; publicB64: string };
 const other = generateKeys() as { privatePem: string; publicB64: string };

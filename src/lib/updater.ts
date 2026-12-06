@@ -22,6 +22,18 @@ export interface UpdateManifest {
 
 export class UpdateError extends Error {}
 
+/** Pagina da cui scaricare l'installer dove l'aggiornamento automatico non c'è (macOS e Linux). */
+export const DOWNLOAD_URL = "https://hexagon-harness.app/";
+
+/**
+ * L'installer firmato è solo quello di Windows: altrove si aggiorna scaricando la nuova versione dal sito.
+ * Nel dubbio (agente utente assente) si resta sul comportamento di Windows.
+ */
+export function canSelfUpdate(userAgent: string = typeof navigator === "undefined" ? "" : navigator.userAgent): boolean {
+  if (!userAgent) return true;
+  return /Windows/i.test(userAgent);
+}
+
 /** Testo firmato: lega l'hash dell'installer alla sua versione. */
 export function signedText(version: string, sha256: string): string {
   return `hexagon-update\n${version}\n${sha256.toLowerCase()}`;

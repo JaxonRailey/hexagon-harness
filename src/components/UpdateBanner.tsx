@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { t } from "../i18n";
 import { backend } from "../lib/backend";
-import { downloadVerified } from "../lib/updater";
+import { canSelfUpdate, DOWNLOAD_URL, downloadVerified } from "../lib/updater";
 import { errorText } from "../lib/ui";
 import { useApp } from "../state";
 import { Icon } from "./Icon";
@@ -17,6 +17,11 @@ export function UpdateBanner() {
   const percent = Math.round((progress ?? 0) * 100);
 
   const install = async () => {
+    // macOS e Linux: nessun installer da avviare da qui, si apre la pagina di download.
+    if (!canSelfUpdate()) {
+      await (await backend()).openUrl(DOWNLOAD_URL);
+      return;
+    }
     setError("");
     setProgress(0);
     try {
@@ -38,13 +43,13 @@ export function UpdateBanner() {
             <strong>{t.update.title}</strong>
             <span className="update-version">v{update.version}</span>
           </div>
-          <span className="small muted">{t.update.subtitle}</span>
+          <span className="small muted">{canSelfUpdate() ? t.update.subtitle : t.update.manualSubtitle}</span>
         </div>
         {progress === null && (
           <div className="update-actions">
             <button className="btn btn-small" onClick={dismissUpdate}>{t.update.later}</button>
             <button className="btn btn-primary btn-small" disabled={busy} title={busy ? t.update.waitRunning : undefined} onClick={() => void install()}>
-              {t.update.install}
+              {canSelfUpdate() ? t.update.install : t.update.download}
             </button>
           </div>
         )}

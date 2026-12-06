@@ -102,8 +102,50 @@ mod power {
     }
 }
 
+/// macOS e Linux: un processo figlio che tiene sveglio il sistema finché serve. Niente dipendenze nuove.
+/// Il figlio termina anche se Hexagon si chiude di colpo (controlla che il nostro pid esista ancora).
 #[cfg(not(windows))]
 mod power {
-    // Su macOS e Linux per ora non si impedisce la sospensione.
-    pub fn set(_on: bool) {}
+    use std::process::{Child, Command, Stdio};
+    use std::sync::Mutex;
+
+    static HOLD: Mutex<Option<Child>> = Mutex::new(None);
+
+    #[cfg(target_os = "macos")]
+    fn spawn(pid: &str) -> std::io::Result<Child> {
+        // -i: niente sospensione per inattività; -w: finisce quando finisce il processo indicato.
+        Command::new("caffeinate").args(["-i", "-w", pid]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn spawn(pid: &str) -> std::io::Result<Child> {
+        // systemd-inhibit blocca sospensione e inattività finché il comando che gli passiamo è in esecuzione.
+        let wait = format!("while kill -0 {pid} 2>/dev/null && kill -0 $PPID 2>/dev/null; do sleep 5; done");
+        Command::new("systemd-inhibit")
+            .args(["--what=idle:sleep", "--who=Hexagon", "--why=Controllo remoto da Telegram", "--mode=block", "sh", "-c", &wait])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    }
+
+    pub fn set(on: bool) {
+        let mut hold = HOLD.lock().unwrap_or_else(|e| e.into_inner());
+        // Se il figlio è già finito (comando assente o errore) si riprova alla prossima richiesta.
+        if let Some(child) = hold.as_mut() {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                *hold = None;
+            }
+        }
+        if on == hold.is_some() {
+            return;
+        }
+        if on {
+            // Se il comando non esiste (sistema senza systemd) semplicemente non si tiene sveglio.
+            *hold = spawn(&std::process::id().to_string()).ok();
+        } else if let Some(mut child) = hold.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }

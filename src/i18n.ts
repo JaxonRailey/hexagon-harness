@@ -115,6 +115,8 @@ export const t = {
     subtitle: "Firma e integrità vengono verificate prima di installare.",
     notes: "Novità",
     install: "Aggiorna",
+    download: "Scarica",
+    manualSubtitle: "Su questo sistema si aggiorna scaricando la nuova versione dal sito.",
     installing: (pct: number) => `Download… ${pct}%`,
     verifying: "Verifica e avvio dell'installazione…",
     downloading: "Download dell'aggiornamento",
