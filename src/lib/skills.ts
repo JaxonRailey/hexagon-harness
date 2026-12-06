@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { AppConfig, Skill } from "../types";
 import { backend } from "./backend";
 
@@ -65,8 +66,7 @@ export async function deleteSkill(folder: string): Promise<void> {
 export function skillsPrompt(skills: Skill[]): string {
   if (!skills.length) return "";
   return (
-    "## Skill disponibili\n" +
-    "Hai a disposizione queste skill. Quando una è utile per la richiesta, caricane le istruzioni con lo strumento `load_skill` prima di rispondere.\n\n" +
-    skills.map((s) => `- **${s.name}**: ${s.description || "(nessuna descrizione)"}${s.loop ? " (ciclica: dopo averla caricata avviala con `loop_start`)" : ""}`).join("\n")
+    t.prompt.skills +
+    skills.map((s) => `- **${s.name}**: ${s.description || t.prompt.skillNoDescription}${s.loop ? t.prompt.skillCyclic : ""}`).join("\n")
   );
 }

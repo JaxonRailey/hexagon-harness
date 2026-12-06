@@ -1,3 +1,4 @@
+import { t, pick } from "../i18n";
 import type { KnowledgeChunk, KnowledgeDoc, Source } from "../types";
 import { newId } from "./storage";
 
@@ -72,7 +73,7 @@ export function chunkText(text: string, size = CHUNK_SIZE, overlap = CHUNK_OVERL
 export async function buildDoc(file: File): Promise<KnowledgeDoc> {
   const text = await extractText(file);
   const chunks = chunkText(text);
-  if (!chunks.length) throw new Error(`Nessun testo trovato in «${file.name}».`);
+  if (!chunks.length) throw new Error(pick(`Nessun testo trovato in «${file.name}».`, `No text found in "${file.name}".`));
   return { id: newId(), name: file.name, size: file.size, addedAt: Date.now(), chunks };
 }
 
@@ -137,11 +138,9 @@ export function searchDocs(docs: KnowledgeDoc[], query: string, limit = 6): Sour
 /** Blocco di contesto con le fonti numerate da inserire nel prompt. */
 export function sourcesPrompt(sources: Source[]): string {
   if (!sources.length) return "";
-  const blocks = sources.map((s) => `[${s.n}] ${s.docName} (parte ${s.chunk + 1})\n${s.text}`);
+  const blocks = sources.map((s) => `[${s.n}] ${s.docName} (${t.prompt.sourcePart(s.chunk + 1)})\n${s.text}`);
   return (
-    "## Fonti dalla knowledge\n" +
-    "Usa queste fonti quando sono pertinenti e citale con il loro numero tra parentesi quadre, ad esempio [1]. " +
-    "Se le fonti non contengono la risposta, dillo.\n\n" +
+    t.prompt.sources +
     blocks.join("\n\n---\n\n")
   );
 }

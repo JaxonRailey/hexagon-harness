@@ -91,9 +91,9 @@ pub fn live_start(state: State<'_, LiveState>, root: String) -> Result<u16, Stri
     }
     let dir = PathBuf::from(&root)
         .canonicalize()
-        .map_err(|e| format!("Cartella non trovata ({root}): {e}"))?;
+        .map_err(|e| crate::lang::pick(format!("Cartella non trovata ({root}): {e}"), format!("Folder not found ({root}): {e}")))?;
     if !dir.is_dir() {
-        return Err(format!("Non è una cartella: {root}"));
+        return Err(crate::lang::pick(format!("Non è una cartella: {root}"), format!("Not a folder: {root}")));
     }
     let (port, stop) = serve(dir, FIRST_PORT, LAST_PORT)?;
     map.insert(root, Live { port, stop });

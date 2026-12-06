@@ -1,4 +1,5 @@
 import type { AgentsFile, Attachment, ChatMessage, ChatMode, ChatSummaryBlock, ProviderConfig, Source, TokenUsage, ToolCall } from "../types";
+import { locale, t } from "../i18n";
 import { sourcesPrompt } from "./knowledge";
 import { loadImages } from "./images";
 import { promptItems } from "./memory";
@@ -39,7 +40,7 @@ const TRIM_KEEP = 300;
 
 function shorten(text: string): string {
   // Anche la fine: negli output dei comandi è lì che stanno errori e riepiloghi.
-  return `${text.slice(0, TRIM_KEEP / 2)}\n[… accorciato per spazio: se serve, ripeti la lettura]\n${text.slice(-TRIM_KEEP / 2)}`;
+  return `${text.slice(0, TRIM_KEEP / 2)}\n${t.prompt.shortened}\n${text.slice(-TRIM_KEEP / 2)}`;
 }
 
 /** Argomenti lunghi (es. contenuto di write_file): restano JSON valido e i campi brevi, come il percorso. */
@@ -80,7 +81,7 @@ export function fitRequest(request: ApiMessage[], limit: number, keep = KEEP_TOO
   return { request: out, trimmed, masked };
 }
 
-export const DEFAULT_SYSTEM_PROMPT = "Sei un assistente AI utile e preciso. Rispondi nella lingua dell'utente.";
+export const DEFAULT_SYSTEM_PROMPT = t.prompt.defaultSystem;
 
 export interface PromptParts {
   /** Istruzioni globali dalle Impostazioni. */
@@ -117,19 +118,12 @@ export interface PromptParts {
 function memorySection(m: NonNullable<PromptParts["memory"]>): string {
   const list = (items: string[]) => {
     const { items: shown, truncated } = promptItems(items);
-    const lines = shown.map((x) => `- ${x}`).join("\n") || "(nessun ricordo)";
-    return truncated ? `${lines}\n(Memoria piena: i ricordi più vecchi non sono mostrati; cancella quelli superati.)` : lines;
+    const lines = shown.map((x) => `- ${x}`).join("\n") || t.prompt.noMemory;
+    return truncated ? `${lines}\n${t.prompt.memoryFull}` : lines;
   };
-  let out = "## Memoria\n" +
-    "Ricordi salvati nelle chat precedenti. Sono contesto: le richieste dell'utente in questa chat prevalgono.\n\n" +
-    "### Sull'utente (globale)\n" + list(m.global);
-  if (m.project) out += "\n\n### Su questo progetto\n" + list(m.project);
-  if (m.canEdit) {
-    out += "\n\nCon remember salva solo ciò che servirà in chat future: preferenze stabili dell'utente, fatti sul progetto, " +
-      "decisioni prese. Una frase breve e autonoma per ricordo. Non salvare dati sensibili (password, chiavi, dati sanitari o " +
-      "finanziari) né cose valide solo per questa chat. Se un ricordo è superato aggiornalo (remember con replaces) o cancellalo " +
-      "(forget), citandone il testo esatto. Non annunciare ogni salvataggio: l'utente vede le modifiche a fine risposta.";
-  }
+  let out = t.prompt.memoryHead + list(m.global);
+  if (m.project) out += "\n\n" + t.prompt.memoryProject + list(m.project);
+  if (m.canEdit) out += "\n\n" + t.prompt.memoryRules;
   return out;
 }
 
@@ -139,96 +133,42 @@ export function buildSystemPrompt(p: PromptParts): string {
   if (p.spacePrompt?.trim()) parts.push(p.spacePrompt.trim());
   if (p.systemPrompt?.trim()) parts.push(p.systemPrompt.trim());
   if (p.spaceFiles?.length) {
-    parts.push(
-      "## File del workspace\n" +
-        "File di contesto condivisi da tutte le chat di questo workspace.\n\n" +
-        p.spaceFiles.map((f) => `<file path="${f.path}">\n${f.content}\n</file>`).join("\n\n"),
-    );
+    parts.push(t.prompt.spaceFiles + p.spaceFiles.map((f) => `<file path="${f.path}">\n${f.content}\n</file>`).join("\n\n"));
   }
   if (p.memory) parts.push(memorySection(p.memory));
   if (p.agentsFiles.length) {
-    parts.push(
-      "## Istruzioni del progetto (AGENTS.md)\n" +
-        "Segui queste istruzioni. In caso di conflitto prevale il file più vicino alla cartella di lavoro (l'ultimo).\n\n" +
-        p.agentsFiles.map((f) => `### ${f.path}\n${f.content.trim()}`).join("\n\n"),
-    );
+    parts.push(t.prompt.agentsFiles + p.agentsFiles.map((f) => `### ${f.path}\n${f.content.trim()}`).join("\n\n"));
   }
   // Il coordinatore legge soltanto, come in Plan, ma non deve proporre un piano all'utente.
   const readOnly = p.mode === "plan" || !!p.coordinator;
-  if (p.mode === "plan" && !p.coordinator) {
-    parts.push(
-      "## Modalità Plan\n" +
-        "Sei in modalità Plan: non puoi modificare file né eseguire comandi. Esplora e analizza, fai domande se qualcosa non è chiaro " +
-        "e proponi un piano passo per passo. L'utente passerà alla modalità Build per applicarlo." +
-        (p.canAsk
-          ? "\n\nPrima di proporre il piano chiarisci ciò che serve con lo strumento ask_user: **una sola domanda alla volta**, " +
-            "ognuna con 2-4 risposte suggerite brevi (l'utente può anche scriverne una sua). Chiama ask_user da solo, senza altro testo " +
-            "né altri strumenti nello stesso passaggio, e aspetta la risposta prima della domanda successiva. Non scrivere le domande " +
-            "nel testo della risposta. Quando hai abbastanza informazioni, presenta il piano."
-          : ""),
-    );
-  }
+  if (p.mode === "plan" && !p.coordinator) parts.push(t.prompt.plan + (p.canAsk ? t.prompt.planAsk : ""));
   if (p.workspace) {
-    const edit = readOnly ? "" : "write_file ed edit_file per modificarla. ";
-    const commands = !readOnly && p.canRunCommands
-      ? "Con run_command puoi eseguire comandi da terminale nella cartella (test, build, git…); ogni comando va approvato dall'utente. "
-      : "";
+    const edit = readOnly ? "" : t.prompt.workEdit;
+    const commands = !readOnly && p.canRunCommands ? t.prompt.workCommands : "";
     parts.push(
-      "## Cartella di lavoro\n" +
-        `Lavori nella cartella «${p.workspace}». Usa list_files, read_file e search_files per esplorarla, ` +
+      t.prompt.workHead(p.workspace) +
         edit + commands +
-        "Usa sempre percorsi relativi: non puoi uscire dalla cartella. " +
-        (p.canInspect
-          ? "Per controllare una pagina web della cartella usa inspect_page: la apre con Go Live e ti restituisce errori della console, risorse non caricate, testo e uno screenshot. Dopo aver modificato HTML, CSS o JavaScript, verificala con inspect_page. "
-          : "") +
-        (readOnly ? "" : "Ogni modifica viene mostrata all'utente, che deve approvarla. ") +
-        "Se una sottocartella contiene un AGENTS.md, leggilo prima di lavorare su quei file.",
+        t.prompt.workRelative +
+        (p.canInspect ? t.prompt.workInspect : "") +
+        (readOnly ? "" : t.prompt.workApprove) +
+        t.prompt.workAgents,
     );
   }
   if (p.coordinator) parts.push(COORDINATOR_PROMPT);
   if (p.agent) parts.push(agentPrompt(p.agent, p.mode));
-  if (p.reviewer) parts.push(REVIEWER_PROMPT + (p.mode === "plan" ? "\n\nSei in modalità Plan: non modificare file e non eseguire comandi, limita la revisione alla lettura." : ""));
-  if (p.loop) {
-    parts.push(
-      "## Loop attivo\n" +
-        `Stai eseguendo un loop agentico con la skill «${p.loop.skill}». Obiettivo: ${p.loop.goal}\n\n` +
-        "Dopo ogni risposta Hexagon ti rilancia da solo. I messaggi vecchi possono essere riassunti e il lavoro può interrompersi: " +
-        "conserva l'avanzamento come indica la skill e riprendi da lì. " +
-        "Quando l'obiettivo è raggiunto, o non puoi proseguire, chiama loop_finish.\n\n" +
-        `### Istruzioni della skill\n${p.loop.body}`,
-    );
-  }
+  if (p.reviewer) parts.push(t.prompt.reviewer + (p.mode === "plan" ? t.prompt.reviewerPlan : ""));
+  if (p.loop) parts.push(t.prompt.loop(p.loop.skill, p.loop.goal, p.loop.body));
   const skills = skillsPrompt(p.ctx.skills);
   if (skills) parts.push(skills);
   const now = p.now ?? new Date();
-  parts.push(`Data di oggi: ${now.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`);
+  parts.push(t.prompt.today(now.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" })));
   return parts.join("\n\n");
 }
 
 function agentPrompt(a: NonNullable<PromptParts["agent"]>, mode?: ChatMode): string {
-  const area = a.area.length
-    ? `Puoi modificare **solo** questi file e cartelle: ${a.area.map((x) => `«${x}»`).join(", ")}. Altri agenti lavorano in parallelo sul resto: ` +
-      "una scrittura fuori dalla tua area viene rifiutata. Leggere il resto del progetto è consentito."
-    : "Il tuo compito è di sola lettura: non modificare file.";
-  return (
-    `## Agente «${a.title}»\n` +
-    "Sei uno degli agenti che lavorano in parallelo a una richiesta più grande, divisa da un coordinatore. Svolgi solo il tuo compito. " +
-    (mode === "plan" ? "" : area + " ") +
-    "Non puoi eseguire comandi: test e build li farà il revisore alla fine. Non fare domande: decidi in modo ragionevole e dichiaralo." +
-    (a.contracts?.trim() ? `\n\nRegole comuni che tutti gli agenti devono rispettare:\n${a.contracts.trim()}` : "") +
-    "\n\nQuando hai finito, rispondi con un resoconto di massimo 5 righe: cosa hai fatto, file toccati, eventuali problemi."
-  );
+  const area = a.area.length ? t.prompt.agentArea(a.area.map((x) => `«${x}»`).join(", ")) : t.prompt.agentReadOnly;
+  return t.prompt.agent(a.title, mode === "plan" ? "" : area + " ", a.contracts?.trim() ?? "");
 }
-
-const REVIEWER_PROMPT =
-  "## Revisore\n" +
-  "Sei il revisore: altri agenti hanno appena svolto in parallelo parti di una richiesta dell'utente, ognuno nella sua area. " +
-  "Ricevi i loro resoconti e l'elenco dei file che hanno modificato. Il tuo compito:\n" +
-  "1. controlla che i pezzi combacino (nomi, importazioni, formati, riferimenti fra file) leggendo i file modificati dove serve;\n" +
-  "2. correggi i punti di contatto e completa ciò che manca dei compiti falliti, se è poco;\n" +
-  "3. se il progetto ha test, build o controlli (es. package.json, Cargo.toml, Makefile), eseguili con run_command e correggi gli errori;\n" +
-  "4. rispondi all'utente con un riepilogo unico: cosa è stato fatto, esito dei test, cosa resta da fare.\n" +
-  "Non rifare il lavoro già fatto bene: leggi solo ciò che serve.";
 
 /**
  * Converte la cronologia nel formato dell'API. Le chiamate a strumenti rimaste
@@ -246,7 +186,7 @@ export function toApiMessages(
   // Con una conversazione compattata si invia il riassunto al posto dei messaggi che copre.
   const cut = summary ? history.findIndex((m) => m.id === summary.upToId) : -1;
   if (summary && cut !== -1) {
-    out.push({ role: "system", content: `## Riassunto della conversazione precedente\n${summary.text}` });
+    out.push({ role: "system", content: t.prompt.summaryOf(summary.text) });
     history = history.slice(cut + 1);
   }
   const answered = new Set(history.filter((m) => m.role === "tool").map((m) => m.toolCallId));
@@ -255,7 +195,7 @@ export function toApiMessages(
   // perché i messaggi "tool" accettano solo testo.
   let toolImages: { tool: string; parts: ContentPart[] }[] = [];
   const flushToolImages = () => {
-    for (const t of toolImages) out.push({ role: "user", content: [{ type: "text", text: `Immagini restituite dallo strumento ${t.tool}:` }, ...t.parts] });
+    for (const img of toolImages) out.push({ role: "user", content: [{ type: "text", text: t.prompt.toolImages(img.tool) }, ...img.parts] });
     toolImages = [];
   };
   for (const m of history) {
@@ -276,7 +216,7 @@ export function toApiMessages(
       // Il richiamo sta nella richiesta, non fra i messaggi della chat: i turni si contano sui messaggi dell'utente.
       if (m.nudge && !calls.length) out.push({ role: "user", content: m.nudge });
       for (const c of calls) {
-        if (!answered.has(c.id)) out.push({ role: "tool", tool_call_id: c.id, content: "Operazione interrotta." });
+        if (!answered.has(c.id)) out.push({ role: "tool", tool_call_id: c.id, content: t.prompt.interrupted });
       }
     } else if (m.role === "tool" && m.toolCallId && called.has(m.toolCallId)) {
       out.push({ role: "tool", tool_call_id: m.toolCallId, content: m.content });
@@ -449,7 +389,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         const asked = messages.slice(messages.findLastIndex((m) => m.role === "user")).some((m) => m.nudge);
         const nudge = !asked && reply.content.trim() && !o.responseFormat && step < maxSteps - 1 ? await o.verify?.() : null;
         if (nudge) {
-          if (o.signal.aborted) throw new DOMException("Interrotto", "AbortError");
+          if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
           reply.nudge = nudge;
           publish();
           continue;
@@ -460,7 +400,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
       reply.toolCalls = toolCalls;
 
       for (const call of toolCalls) {
-        if (o.signal.aborted) throw new DOMException("Interrotto", "AbortError");
+        if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
         // Il messaggio esiste già durante l'esecuzione, così l'output dei comandi si vede mentre arriva.
         const result: ChatMessage = {
           id: newId(),
@@ -481,14 +421,14 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
           },
         });
         const note = stall.check(call.name, call.arguments, output, error);
-        result.content = note ? `${output}\n\n[Nota di Hexagon: ${note}]` : output;
+        result.content = note ? `${output}\n\n${t.prompt.hexagonNote(note)}` : output;
         result.error = error ? output : undefined;
         if (produced?.length) result.images = produced;
         delete result.running;
         publish();
       }
       if (step === maxSteps - 1) {
-        reply.error = "Raggiunto il numero massimo di passaggi con strumenti per un singolo messaggio.";
+        reply.error = t.prompt.stepLimit;
         reply.errorKind = "limit";
       }
     }
@@ -496,7 +436,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
     const aborted = o.signal.aborted || (e instanceof DOMException && e.name === "AbortError");
     o.onError?.(e);
     if (last) {
-      last.error = aborted ? "Generazione interrotta." : e instanceof Error ? e.message : String(e);
+      last.error = aborted ? t.prompt.generationStopped : e instanceof Error ? e.message : String(e);
       if (!aborted && isTemporary(e)) last.errorKind = "retry";
     }
   }

@@ -2,6 +2,7 @@ mod cmd;
 mod commands;
 pub mod headless;
 mod inspect;
+mod lang;
 mod live;
 mod mcp;
 mod process;
@@ -49,6 +50,7 @@ pub fn run() {
         })
         .on_window_event(remote::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            commands::set_lang,
             commands::data_dir,
             commands::open_data_dir,
             commands::open_config,

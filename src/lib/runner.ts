@@ -2,7 +2,7 @@ import type {
   AgentsFile, AppConfig, Assistant, Attachment, Chat, ChatLoop, ChatMessage, ChatMode, ConfirmRequest, FileChange, ImageRef, MemoryChange, MultiRun,
   MemoryScope, ProviderConfig, Skill, Snapshot, Space, TokenUsage,
 } from "../types";
-import { t } from "../i18n";
+import { t, pick } from "../i18n";
 import { addMemory, cleanMemoryText, loadMemoryItems, readMemory, removeMemory, replaceMemory, resolveItem, rootOf, writeMemory } from "./memory";
 import { buildSystemPrompt, runTurn, type PromptParts } from "./agent";
 import { backend } from "./backend";
@@ -193,14 +193,14 @@ async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
       // "Chiedi prima" (o modalità Plan): la conferma non la salta neanche "Approva sempre".
       if (o.config.memoryConfirm || mode === "plan") {
         const ok = await o.confirm({ kind: "memory", action: op.action, scope: op.scope, text, previous });
-        if (!ok) return "L'utente non ha approvato la modifica della memoria: non salvata.";
+        if (!ok) return pick("L'utente non ha approvato la modifica della memoria: non salvata.", "The user did not approve the memory change: not saved.");
       }
       await writeMemory(root, after);
       const change: MemoryChange = {
         turnId: turn.user.id, scope: op.scope, root: root ?? undefined, action: op.action, text, previous, before, after, at: Date.now(),
       };
       turn.set({ ...turn.chat, memoryChanges: [...(turn.chat.memoryChanges ?? []), change] });
-      return op.action === "add" ? `Ricordo salvato: ${text}` : op.action === "update" ? `Ricordo aggiornato: ${text}` : `Ricordo cancellato: ${text}`;
+      return op.action === "add" ? pick(`Ricordo salvato: ${text}`, `Memory saved: ${text}`) : op.action === "update" ? pick(`Ricordo aggiornato: ${text}`, `Memory updated: ${text}`) : pick(`Ricordo cancellato: ${text}`, `Memory deleted: ${text}`);
     },
   } : undefined;
 
@@ -208,17 +208,17 @@ async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
   const cyclic = eff.skills.filter((s) => s.loop);
   const loopTools: LoopTools | undefined = allowLoop && !o.task && mode !== "plan" && cyclic.length ? {
     start(name, goal) {
-      if (turn.chat.loop?.status === "running") return "Un loop è già attivo in questa chat.";
+      if (turn.chat.loop?.status === "running") return pick("Un loop è già attivo in questa chat.", "A loop is already active in this chat.");
       const skill = cyclic.find((s) => s.name === name || s.folder === name);
-      if (!skill) throw new Error(`Skill ciclica non trovata: ${name}. Disponibili: ${cyclic.map((s) => s.name).join(", ")}`);
+      if (!skill) throw new Error(pick(`Skill ciclica non trovata: ${name}. Disponibili: ${cyclic.map((s) => s.name).join(", ")}`, `Cyclic skill not found: ${name}. Available: ${cyclic.map((s) => s.name).join(", ")}`));
       const limit = o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS;
       turn.set({ ...turn.chat, loop: { skill: skill.folder, goal: goal.trim(), turns: 1, limit, status: "running" } });
       // Salvato subito: se l'app si chiude durante il primo giro, il loop riparte.
       void saveLoop(o, turn.chat).catch(() => {});
-      return "Loop avviato: quando questa risposta finisce, Hexagon ti rilancia.";
+      return pick("Loop avviato: quando questa risposta finisce, Hexagon ti rilancia.", "Loop started: when this reply ends, Hexagon relaunches you.");
     },
     finish(summary) {
-      if (turn.chat.loop?.status !== "running") return "Nessun loop attivo.";
+      if (turn.chat.loop?.status !== "running") return pick("Nessun loop attivo.", "No active loop.");
       turn.set({ ...turn.chat, loop: { ...turn.chat.loop, status: "done" } });
       return `Loop chiuso: ${summary}`;
     },
@@ -253,7 +253,7 @@ async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
             const images = res.screenshot
               ? [await saveImage(turn.chat.id, { name: `screenshot ${path || "index"}.png`, mime: "image/png", bytes: fromBase64(res.screenshot) })]
               : [];
-            const note = screenshot && !res.screenshot && res.report ? `Screenshot non disponibile: ${res.screenshotError ?? "motivo sconosciuto"}.` : "";
+            const note = screenshot && !res.screenshot && res.report ? pick(`Screenshot non disponibile: ${res.screenshotError ?? "motivo sconosciuto"}.`, `Screenshot not available: ${res.screenshotError ?? "unknown reason"}.`) : "";
             return { text: formatPageReport(res.report, note), images };
           }
         : undefined,

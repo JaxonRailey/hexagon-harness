@@ -1,5 +1,5 @@
 import type { McpServerConfig } from "../types";
-import { t } from "../i18n";
+import { t, pick } from "../i18n";
 import { backend, type McpEvent } from "./backend";
 import { McpHttp, McpHttpLost } from "./mcpHttp";
 
@@ -101,7 +101,7 @@ export function resultText(result: unknown): { text: string; isError: boolean; i
   });
   let text = parts.join("\n").trim();
   if (!text && r.structuredContent !== undefined) text = JSON.stringify(r.structuredContent, null, 2);
-  return { text: text || "(nessun contenuto)", isError: r.isError === true, ...(images.length ? { images } : {}) };
+  return { text: text || pick("(nessun contenuto)", "(no content)"), isError: r.isError === true, ...(images.length ? { images } : {}) };
 }
 
 /** Configurazione con il server acceso o spento (`disabled`); le altre voci restano com'erano. */
@@ -183,7 +183,7 @@ class McpManager {
       this.update(run.name, { stderr: [...s.stderr, e.line].slice(-50) });
     } else if (e.type === "exit") {
       const last = this.state(run.name).stderr.slice(-3).join(" ");
-      this.closed(e.id, run, "Il processo si è chiuso." + (last ? ` ${last}` : ""));
+      this.closed(e.id, run, pick("Il processo si è chiuso.", "The process closed.") + (last ? ` ${last}` : ""));
     } else {
       this.onMessage(e.id, run, e.line);
     }
@@ -194,7 +194,7 @@ class McpManager {
     this.runs.delete(runId);
     run.pending.forEach((p) => {
       clearTimeout(p.timer);
-      p.reject(new Error("Il server MCP si è chiuso"));
+      p.reject(new Error(pick("Il server MCP si è chiuso", "The MCP server closed")));
     });
     if (this.activeRun.get(run.name) === runId) {
       this.activeRun.delete(run.name);
@@ -229,7 +229,7 @@ class McpManager {
         const reply =
           msg.method === "ping"
             ? { jsonrpc: "2.0", id: msg.id, result: {} }
-            : { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Metodo non supportato" } };
+            : { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: pick("Metodo non supportato", "Method not supported") } };
         void this.transmit(runId, run, JSON.stringify(reply)).catch(() => {});
       } else if (msg.method === "notifications/tools/list_changed") {
         void this.refreshTools(run.name).catch(() => {});
@@ -240,19 +240,19 @@ class McpManager {
     if (!pending) return;
     run.pending.delete(msg.id as number);
     clearTimeout(pending.timer);
-    if (msg.error) pending.reject(new Error(msg.error.message ?? "Errore dal server MCP"));
+    if (msg.error) pending.reject(new Error(msg.error.message ?? pick("Errore dal server MCP", "Error from the MCP server")));
     else pending.resolve(msg.result);
   }
 
   private async request(name: string, method: string, params: unknown, timeout = CALL_TIMEOUT): Promise<unknown> {
     const runId = this.activeRun.get(name);
     const run = runId ? this.runs.get(runId) : undefined;
-    if (!runId || !run) throw new Error(`Il server MCP «${name}» non è attivo`);
+    if (!runId || !run) throw new Error(pick(`Il server MCP «${name}» non è attivo`, `The MCP server "${name}" is not running`));
     const id = this.nextRequest++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         run.pending.delete(id);
-        reject(new Error(`Il server MCP «${name}» non ha risposto in tempo`));
+        reject(new Error(pick(`Il server MCP «${name}» non ha risposto in tempo`, `The MCP server "${name}" did not respond in time`)));
       }, timeout);
       run.pending.set(id, { resolve, reject, timer });
       const fail = (error: Error) => {
@@ -296,7 +296,7 @@ class McpManager {
 
   private async doStart(name: string) {
     const cfg = this.config[name];
-    if (!cfg) throw new Error(`Server MCP «${name}» non configurato`);
+    if (!cfg) throw new Error(pick(`Server MCP «${name}» non configurato`, `MCP server "${name}" not configured`));
     await this.stop(name);
     await this.listen();
     const runId = `${name}#${++this.runCounter}`;

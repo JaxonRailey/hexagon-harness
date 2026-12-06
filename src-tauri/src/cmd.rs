@@ -64,7 +64,7 @@ fn forward<R: Read + Send + 'static>(app: AppHandle, id: String, stream: &'stati
 pub async fn cmd_run(app: AppHandle, state: State<'_, CmdState>, id: String, root: String, command: String) -> Result<(), String> {
     let cwd = PathBuf::from(&root)
         .canonicalize()
-        .map_err(|e| format!("Cartella non trovata ({root}): {e}"))?;
+        .map_err(|e| crate::lang::pick(format!("Cartella non trovata ({root}): {e}"), format!("Folder not found ({root}): {e}")))?;
     // cmd.exe non accetta come cartella corrente i percorsi \\?\ restituiti da canonicalize.
     let cwd = PathBuf::from(cwd.to_string_lossy().trim_start_matches(r"\\?\").to_string());
 
@@ -76,7 +76,7 @@ pub async fn cmd_run(app: AppHandle, state: State<'_, CmdState>, id: String, roo
         cmd.process_group(0);
     }
 
-    let mut child = cmd.spawn().map_err(|e| format!("Impossibile avviare il comando: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| crate::lang::pick(format!("Impossibile avviare il comando: {e}"), format!("Cannot start the command: {e}")))?;
     let pid = child.id();
     let stdout = child.stdout.take().ok_or("stdout non disponibile")?;
     let stderr = child.stderr.take().ok_or("stderr non disponibile")?;

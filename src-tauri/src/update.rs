@@ -26,7 +26,7 @@ pub fn update_configured() -> bool {
 #[tauri::command]
 pub async fn update_run(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Contenuto dell'aggiornamento non valido".into());
+        return Err(crate::lang::tr("Contenuto dell'aggiornamento non valido", "Invalid update content"));
     };
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
     let version = header("version").ok_or("Versione mancante")?;
@@ -35,7 +35,7 @@ pub async fn update_run(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
 
     let current = app.package_info().version.to_string();
     if !newer(&version, &current) {
-        return Err(format!("La versione {version} non è più nuova di quella installata ({current})."));
+        return Err(crate::lang::pick(format!("La versione {version} non è più nuova di quella installata ({current})."), format!("Version {version} is not newer than the installed one ({current}).")));
     }
     verify(bytes, &version, &sha, &signature)?;
 
@@ -51,7 +51,7 @@ fn verify(bytes: &[u8], version: &str, sha: &str, signature: &str) -> Result<(),
     let invalid = || "Aggiornamento non valido: firma o file non corrispondono.".to_string();
     let b64 = base64::engine::general_purpose::STANDARD;
     let key: [u8; 32] = b64.decode(PUBLIC_KEY.trim()).ok().and_then(|k| k.try_into().ok()).ok_or("Aggiornamenti non configurati")?;
-    let key = VerifyingKey::from_bytes(&key).map_err(|_| "Chiave degli aggiornamenti non valida")?;
+    let key = VerifyingKey::from_bytes(&key).map_err(|_| crate::lang::tr("Chiave degli aggiornamenti non valida", "Invalid update key"))?;
     let actual: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
     if actual != sha {
         return Err(invalid());
@@ -88,7 +88,7 @@ fn launch(file: &std::path::Path) -> Result<(), String> {
         .args(["/P", "/UPDATE", "/R"])
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Avvio dell'installer non riuscito: {e}"))
+        .map_err(|e| crate::lang::pick(format!("Avvio dell'installer non riuscito: {e}"), format!("Starting the installer failed: {e}")))
 }
 
 #[cfg(not(windows))]

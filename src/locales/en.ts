@@ -1,7 +1,9 @@
 import type { Locale } from "./types";
+import { enPrompt } from "./en.prompts";
 
 /** English interface strings. Same keys as it.ts (checked by the type). */
 export const en: Locale = {
+  prompt: enPrompt,
   app: {
     name: "Hexagon",
     site: "Open the Hexagon website",

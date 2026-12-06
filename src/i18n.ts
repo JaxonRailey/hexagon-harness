@@ -54,3 +54,6 @@ export const t: Locale = lang === "en" ? en : it;
 export const locale = lang === "en" ? "en-US" : "it-IT";
 
 if (typeof document !== "undefined") document.documentElement.lang = lang;
+
+/** Testo nella lingua attiva, per i messaggi interni (errori degli strumenti, note al modello) che non stanno in locales/. */
+export const pick = <T>(it: T, en: T): T => (lang === "en" ? en : it);

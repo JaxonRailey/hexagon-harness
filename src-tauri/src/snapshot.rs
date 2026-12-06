@@ -45,7 +45,7 @@ fn safe_id(id: &str) -> Result<&str, String> {
     if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         Ok(id)
     } else {
-        Err(format!("Identificativo non valido: {id}"))
+        Err(crate::lang::pick(format!("Identificativo non valido: {id}"), format!("Invalid identifier: {id}")))
     }
 }
 
@@ -75,7 +75,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> std::io::Resul
 
 /// Copia la cartella `root` in `dest`. Se supera il limite non lascia nulla e restituisce `complete: false`.
 pub fn create(root: &Path, dest: &Path) -> Result<SnapshotInfo, String> {
-    let root = root.canonicalize().map_err(|e| format!("Cartella non trovata: {e}"))?;
+    let root = root.canonicalize().map_err(|e| crate::lang::pick(format!("Cartella non trovata: {e}"), format!("Folder not found: {e}")))?;
     let mut all = Vec::new();
     walk(&root, &root, &mut all).map_err(|e| e.to_string())?;
     let mut manifest = Manifest::default();
@@ -94,7 +94,7 @@ pub fn create(root: &Path, dest: &Path) -> Result<SnapshotInfo, String> {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        fs::copy(root.join(rel), &target).map_err(|e| format!("Copia di {rel} non riuscita: {e}"))?;
+        fs::copy(root.join(rel), &target).map_err(|e| crate::lang::pick(format!("Copia di {rel} non riuscita: {e}"), format!("Copying {rel} failed: {e}")))?;
         manifest.files.push(rel.clone());
     }
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
@@ -105,8 +105,8 @@ pub fn create(root: &Path, dest: &Path) -> Result<SnapshotInfo, String> {
 
 /// Riporta `root` allo stato dell'istantanea. Con `dry_run` calcola solo cosa cambierebbe.
 pub fn restore(root: &Path, src: &Path, dry_run: bool) -> Result<RestoreReport, String> {
-    let root = root.canonicalize().map_err(|e| format!("Cartella non trovata: {e}"))?;
-    let text = fs::read_to_string(src.join("manifest.json")).map_err(|_| "Istantanea non trovata".to_string())?;
+    let root = root.canonicalize().map_err(|e| crate::lang::pick(format!("Cartella non trovata: {e}"), format!("Folder not found: {e}")))?;
+    let text = fs::read_to_string(src.join("manifest.json")).map_err(|_| crate::lang::tr("Istantanea non trovata", "Snapshot not found"))?;
     let manifest: Manifest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let mut report = RestoreReport::default();
 
@@ -122,7 +122,7 @@ pub fn restore(root: &Path, src: &Path, dry_run: bool) -> Result<RestoreReport, 
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            fs::copy(&saved, &target).map_err(|e| format!("Ripristino di {rel} non riuscito: {e}"))?;
+            fs::copy(&saved, &target).map_err(|e| crate::lang::pick(format!("Ripristino di {rel} non riuscito: {e}"), format!("Restoring {rel} failed: {e}")))?;
         }
     }
 
@@ -134,7 +134,7 @@ pub fn restore(root: &Path, src: &Path, dry_run: bool) -> Result<RestoreReport, 
         }
         report.deleted.push(rel.clone());
         if !dry_run {
-            fs::remove_file(resolve(&root, &rel)?).map_err(|e| format!("Eliminazione di {rel} non riuscita: {e}"))?;
+            fs::remove_file(resolve(&root, &rel)?).map_err(|e| crate::lang::pick(format!("Eliminazione di {rel} non riuscita: {e}"), format!("Deleting {rel} failed: {e}")))?;
         }
     }
     report.restored.sort();

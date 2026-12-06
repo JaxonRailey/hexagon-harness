@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import { docxText, pdfText } from "./knowledge";
 import { formatSize } from "./ui";
 
@@ -53,8 +54,8 @@ export function truncateText(text: string): string {
 /** Legge un file allegato: PDF e DOCX diventano testo, i file di testo restano come sono, gli altri sono solo nominati. */
 export async function readAttachment(file: File): Promise<PendingFile> {
   const name = file.name || "file";
-  const binary = (note: string): PendingFile => ({ name, size: file.size, readable: false, content: `[${note}: ${name}, ${formatSize(file.size)}. Il contenuto non è disponibile come testo.]` });
-  if (file.size > MAX_READ) return binary("File troppo grande per essere letto");
+  const binary = (note: string): PendingFile => ({ name, size: file.size, readable: false, content: pick(`[${note}: ${name}, ${formatSize(file.size)}. Il contenuto non è disponibile come testo.]`, `[${note}: ${name}, ${formatSize(file.size)}. The content is not available as text.]`) });
+  if (file.size > MAX_READ) return binary(pick("File troppo grande per essere letto", "File too large to be read"));
   const ext = extension(name);
   const data = await file.arrayBuffer();
   if (ext === ".pdf") return { name, size: file.size, readable: true, content: truncateText(await pdfText(data)) };

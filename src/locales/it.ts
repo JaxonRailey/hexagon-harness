@@ -1,5 +1,8 @@
 /** Stringhe dell'interfaccia in italiano: è la lingua di riferimento, en.ts deve avere le stesse chiavi. */
+import { itPrompt } from "./it.prompts";
+
 export const it = {
+  prompt: itPrompt,
   app: {
     name: "Hexagon",
     site: "Apri il sito di Hexagon",

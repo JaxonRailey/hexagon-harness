@@ -12,7 +12,7 @@ import type {
   Space,
   TelegramConfig,
 } from "../types";
-import { t } from "../i18n";
+import { t, pick } from "../i18n";
 import { backend } from "./backend";
 import { clampSidebar } from "./layout";
 import { cleanParams } from "./params";
@@ -86,19 +86,19 @@ export function providerId(name: string, taken: string[]): string {
 
 function validateProvider(value: unknown, where: string, errors: string[]): Omit<ProviderConfig, "id"> & { id?: string } | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    errors.push(`«${where}» deve essere un oggetto.`);
+    errors.push(pick(`«${where}» deve essere un oggetto.`, `"${where}" must be an object.`));
     return null;
   }
   const v = value as Record<string, unknown>;
   const out: Omit<ProviderConfig, "id"> & { id?: string } = { name: "", baseUrl: "", apiKey: "" };
   for (const key of ["name", "baseUrl", "apiKey"] as const) {
     if (v[key] === undefined) continue;
-    if (typeof v[key] !== "string") errors.push(`«${where}.${key}» deve essere un testo.`);
+    if (typeof v[key] !== "string") errors.push(pick(`«${where}.${key}» deve essere un testo.`, `"${where}.${key}" must be a text.`));
     else out[key] = v[key];
   }
   if (typeof v.id === "string" && v.id.trim() && !v.id.includes("::")) out.id = v.id.trim();
   if (v.disabled !== undefined) {
-    if (typeof v.disabled !== "boolean") errors.push(`«${where}.disabled» deve essere true o false.`);
+    if (typeof v.disabled !== "boolean") errors.push(pick(`«${where}.disabled» deve essere true o false.`, `"${where}.disabled" must be true or false.`));
     else if (v.disabled) out.disabled = true;
   }
   return out;
@@ -131,14 +131,14 @@ export function validateConfig(raw: unknown): { config: AppConfig; errors: strin
   const errors: string[] = [];
   const config: AppConfig = structuredClone(configTemplate);
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return { config, errors: ["Il file deve contenere un oggetto JSON."] };
+    return { config, errors: [pick("Il file deve contenere un oggetto JSON.", "The file must contain a JSON object.")] };
   }
   const obj = raw as Record<string, unknown>;
 
   // «providers» è un elenco; il vecchio «provider» (uno solo) diventa il primo elemento.
   const found: (Omit<ProviderConfig, "id"> & { id?: string })[] = [];
   if (obj.providers !== undefined) {
-    if (!Array.isArray(obj.providers)) errors.push("«providers» deve essere un elenco.");
+    if (!Array.isArray(obj.providers)) errors.push(pick("«providers» deve essere un elenco.", "\"providers\" must be a list."));
     else obj.providers.forEach((p, i) => {
       const parsed = validateProvider(p, `providers.${i}`, errors);
       if (parsed) found.push(parsed);
@@ -157,75 +157,75 @@ export function validateConfig(raw: unknown): { config: AppConfig; errors: strin
   }
 
   if (obj.defaultModel !== undefined) {
-    if (typeof obj.defaultModel !== "string") errors.push("«defaultModel» deve essere un testo.");
+    if (typeof obj.defaultModel !== "string") errors.push(pick("«defaultModel» deve essere un testo.", "\"defaultModel\" must be a text."));
     else config.defaultModel = obj.defaultModel;
   }
 
   if (obj.systemPrompt !== undefined) {
-    if (typeof obj.systemPrompt !== "string") errors.push("«systemPrompt» deve essere un testo.");
+    if (typeof obj.systemPrompt !== "string") errors.push(pick("«systemPrompt» deve essere un testo.", "\"systemPrompt\" must be a text."));
     else config.systemPrompt = obj.systemPrompt;
   }
 
   if (obj.notifications !== undefined) {
-    if (typeof obj.notifications !== "boolean") errors.push("«notifications» deve essere true o false.");
+    if (typeof obj.notifications !== "boolean") errors.push(pick("«notifications» deve essere true o false.", "\"notifications\" must be true or false."));
     else config.notifications = obj.notifications;
   }
 
   if (obj.disabledSkills !== undefined) {
-    if (!Array.isArray(obj.disabledSkills) || obj.disabledSkills.some((s) => typeof s !== "string")) errors.push("«disabledSkills» deve essere un elenco di nomi di cartella.");
+    if (!Array.isArray(obj.disabledSkills) || obj.disabledSkills.some((s) => typeof s !== "string")) errors.push(pick("«disabledSkills» deve essere un elenco di nomi di cartella.", "\"disabledSkills\" must be a list of folder names."));
     else if (obj.disabledSkills.length) config.disabledSkills = [...new Set(obj.disabledSkills as string[])];
   }
 
   for (const key of ["memoryDefault", "autoApproveDefault"] as const) {
     if (obj[key] === undefined) continue;
-    if (typeof obj[key] !== "boolean") errors.push(`«${key}» deve essere true o false.`);
+    if (typeof obj[key] !== "boolean") errors.push(pick(`«${key}» deve essere true o false.`, `"${key}" must be true or false.`));
     else config[key] = obj[key] as boolean;
   }
 
   if (obj.memoryConfirm !== undefined) {
-    if (typeof obj.memoryConfirm !== "boolean") errors.push("«memoryConfirm» deve essere true o false.");
+    if (typeof obj.memoryConfirm !== "boolean") errors.push(pick("«memoryConfirm» deve essere true o false.", "\"memoryConfirm\" must be true or false."));
     else config.memoryConfirm = obj.memoryConfirm;
   }
 
   if (obj.accent !== undefined) {
     const accent = (typeof obj.accent === "string" && RENAMED_ACCENTS[obj.accent]) || obj.accent;
-    if (!isAccent(accent)) errors.push(`«accent» deve essere uno di: ${ACCENTS.map((a) => a.id).join(", ")}.`);
+    if (!isAccent(accent)) errors.push(pick(`«accent» deve essere uno di: ${ACCENTS.map((a) => a.id).join(", ")}.`, `"accent" must be one of: ${ACCENTS.map((a) => a.id).join(", ")}.`));
     else if (accent !== DEFAULT_ACCENT) config.accent = accent;
   }
 
   if (obj.autoUpdate !== undefined) {
-    if (typeof obj.autoUpdate !== "boolean") errors.push("«autoUpdate» deve essere true o false.");
+    if (typeof obj.autoUpdate !== "boolean") errors.push(pick("«autoUpdate» deve essere true o false.", "\"autoUpdate\" must be true or false."));
     else config.autoUpdate = obj.autoUpdate;
   }
 
   if (obj.sidebarHidden !== undefined) {
-    if (typeof obj.sidebarHidden !== "boolean") errors.push("«sidebarHidden» deve essere true o false.");
+    if (typeof obj.sidebarHidden !== "boolean") errors.push(pick("«sidebarHidden» deve essere true o false.", "\"sidebarHidden\" must be true or false."));
     else config.sidebarHidden = obj.sidebarHidden;
   }
 
   if (obj.sidebarWidth !== undefined) {
-    if (typeof obj.sidebarWidth !== "number" || !Number.isFinite(obj.sidebarWidth)) errors.push("«sidebarWidth» deve essere un numero.");
+    if (typeof obj.sidebarWidth !== "number" || !Number.isFinite(obj.sidebarWidth)) errors.push(pick("«sidebarWidth» deve essere un numero.", "\"sidebarWidth\" must be a number."));
     else config.sidebarWidth = clampSidebar(obj.sidebarWidth);
   }
 
   if (obj.railOrder !== undefined) {
-    if (!Array.isArray(obj.railOrder) || obj.railOrder.some((v) => typeof v !== "string")) errors.push("«railOrder» deve essere un elenco di testi.");
+    if (!Array.isArray(obj.railOrder) || obj.railOrder.some((v) => typeof v !== "string")) errors.push(pick("«railOrder» deve essere un elenco di testi.", "\"railOrder\" must be a list of texts."));
     else config.railOrder = obj.railOrder as string[];
   }
 
   if (obj.sounds !== undefined) {
-    if (typeof obj.sounds !== "boolean") errors.push("«sounds» deve essere true o false.");
+    if (typeof obj.sounds !== "boolean") errors.push(pick("«sounds» deve essere true o false.", "\"sounds\" must be true or false."));
     else config.sounds = obj.sounds;
   }
 
   if (obj.allowCommands !== undefined) {
-    if (typeof obj.allowCommands !== "boolean") errors.push("«allowCommands» deve essere true o false.");
+    if (typeof obj.allowCommands !== "boolean") errors.push(pick("«allowCommands» deve essere true o false.", "\"allowCommands\" must be true or false."));
     else config.allowCommands = obj.allowCommands;
   }
 
   if (obj.contextWindow !== undefined) {
     if (typeof obj.contextWindow !== "number" || !(obj.contextWindow > 0)) {
-      errors.push("«contextWindow» deve essere un numero positivo.");
+      errors.push(pick("«contextWindow» deve essere un numero positivo.", "\"contextWindow\" must be a positive number."));
     } else {
       config.contextWindow = Math.round(obj.contextWindow);
     }
@@ -234,18 +234,18 @@ export function validateConfig(raw: unknown): { config: AppConfig; errors: strin
   for (const key of ["maxSteps", "maxLoopTurns"] as const) {
     const value = obj[key];
     if (value === undefined) continue;
-    if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > MAX_LIMIT) errors.push(`«${key}» deve essere un numero intero fra 1 e ${MAX_LIMIT}.`);
+    if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > MAX_LIMIT) errors.push(pick(`«${key}» deve essere un numero intero fra 1 e ${MAX_LIMIT}.`, `"${key}" must be an integer between 1 and ${MAX_LIMIT}.`));
     else config[key] = value as number;
   }
 
   if (obj.features !== undefined) {
     if (typeof obj.features !== "object" || obj.features === null || Array.isArray(obj.features)) {
-      errors.push("«features» deve essere un oggetto.");
+      errors.push(pick("«features» deve essere un oggetto.", "\"features\" must be an object."));
     } else {
       const found: Partial<Features> = {};
       for (const [key, value] of Object.entries(obj.features as Record<string, unknown>)) {
         if (!FEATURE_KEYS.includes(key as keyof Features)) continue;
-        if (typeof value !== "boolean") errors.push(`«features.${key}» deve essere true o false.`);
+        if (typeof value !== "boolean") errors.push(pick(`«features.${key}» deve essere true o false.`, `"features.${key}" must be true or false.`));
         else found[key as keyof Features] = value;
       }
       config.features = found;
@@ -255,16 +255,16 @@ export function validateConfig(raw: unknown): { config: AppConfig; errors: strin
   if (obj.telegram !== undefined) {
     const tg = obj.telegram as Record<string, unknown> | null;
     if (typeof tg !== "object" || tg === null || Array.isArray(tg) || typeof tg.token !== "string") {
-      errors.push("«telegram» deve essere un oggetto con «token».");
+      errors.push(pick("«telegram» deve essere un oggetto con «token».", "\"telegram\" must be an object with \"token\"."));
     } else {
       const out: TelegramConfig = { token: tg.token.trim() };
       if (tg.chatId !== undefined) {
-        if (typeof tg.chatId !== "number" || !Number.isInteger(tg.chatId)) errors.push("«telegram.chatId» deve essere un numero intero.");
+        if (typeof tg.chatId !== "number" || !Number.isInteger(tg.chatId)) errors.push(pick("«telegram.chatId» deve essere un numero intero.", "\"telegram.chatId\" must be an integer."));
         else out.chatId = tg.chatId;
       }
       if (typeof tg.user === "string") out.user = tg.user;
       if (tg.keepAwake !== undefined) {
-        if (typeof tg.keepAwake !== "boolean") errors.push("«telegram.keepAwake» deve essere true o false.");
+        if (typeof tg.keepAwake !== "boolean") errors.push(pick("«telegram.keepAwake» deve essere true o false.", "\"telegram.keepAwake\" must be true or false."));
         else out.keepAwake = tg.keepAwake;
       }
       if (out.token) config.telegram = out;
@@ -280,7 +280,7 @@ export function validateConfig(raw: unknown): { config: AppConfig; errors: strin
   const servers = obj.mcpServers;
   if (servers !== undefined) {
     if (typeof servers !== "object" || servers === null || Array.isArray(servers)) {
-      errors.push("«mcpServers» deve essere un oggetto.");
+      errors.push(pick("«mcpServers» deve essere un oggetto.", "\"mcpServers\" must be an object."));
     } else {
       for (const [name, value] of Object.entries(servers as Record<string, unknown>)) {
         const parsed = validateServer(name, value, errors);
@@ -306,26 +306,26 @@ export function parseMcpServers(text: string): { servers: AppConfig["mcpServers"
 function validateServer(name: string, value: unknown, errors: string[]): McpServerConfig | null {
   const where = `mcpServers.${name}`;
   if (typeof value !== "object" || value === null) {
-    errors.push(`«${where}» deve essere un oggetto.`);
+    errors.push(pick(`«${where}» deve essere un oggetto.`, `"${where}" must be an object.`));
     return null;
   }
   const v = value as Record<string, unknown>;
   if (v.url !== undefined) return validateHttpServer(where, v, errors);
   if (typeof v.command !== "string" || !v.command.trim()) {
-    errors.push(`«${where}» deve avere «command» oppure «url».`);
+    errors.push(pick(`«${where}» deve avere «command» oppure «url».`, `"${where}" must have "command" or "url".`));
     return null;
   }
   const server: McpServerConfig = { command: v.command };
   if (v.args !== undefined) {
     if (!Array.isArray(v.args) || v.args.some((a) => typeof a !== "string")) {
-      errors.push(`«${where}.args» deve essere un elenco di testi.`);
+      errors.push(pick(`«${where}.args» deve essere un elenco di testi.`, `"${where}.args" must be a list of texts.`));
       return null;
     }
     server.args = v.args as string[];
   }
   if (v.env !== undefined) {
     if (typeof v.env !== "object" || v.env === null || Object.values(v.env).some((x) => typeof x !== "string")) {
-      errors.push(`«${where}.env» deve essere un oggetto di testi.`);
+      errors.push(pick(`«${where}.env» deve essere un oggetto di testi.`, `"${where}.env" must be an object of texts.`));
       return null;
     }
     server.env = v.env as Record<string, string>;
@@ -340,7 +340,7 @@ const HTTP_TRANSPORTS = ["streamable-http", "streamable_http", "streamableHttp",
 
 function validateHttpServer(where: string, v: Record<string, unknown>, errors: string[]): McpServerConfig | null {
   if (v.command !== undefined) {
-    errors.push(`«${where}»: usa «command» oppure «url», non entrambi.`);
+    errors.push(pick(`«${where}»: usa «command» oppure «url», non entrambi.`, `"${where}": use "command" or "url", not both.`));
     return null;
   }
   let protocol = "";
@@ -350,23 +350,23 @@ function validateHttpServer(where: string, v: Record<string, unknown>, errors: s
     // Resta vuoto: lo segnala il controllo qui sotto.
   }
   if (protocol !== "http:" && protocol !== "https:") {
-    errors.push(`«${where}.url» deve essere un indirizzo http o https.`);
+    errors.push(pick(`«${where}.url» deve essere un indirizzo http o https.`, `"${where}.url" must be an http or https address.`));
     return null;
   }
   const transport = v.transport ?? v.type;
   if (transport === "sse") {
-    errors.push(`«${where}»: il vecchio trasporto SSE non è supportato, serve Streamable HTTP.`);
+    errors.push(pick(`«${where}»: il vecchio trasporto SSE non è supportato, serve Streamable HTTP.`, `"${where}": the old SSE transport is not supported, Streamable HTTP is required.`));
     return null;
   }
   if (transport !== undefined && !HTTP_TRANSPORTS.includes(transport as string)) {
-    errors.push(`«${where}.transport» non è supportato: usa "streamable-http".`);
+    errors.push(pick(`«${where}.transport» non è supportato: usa "streamable-http".`, `"${where}.transport" is not supported: use "streamable-http".`));
     return null;
   }
   const server: McpServerConfig = { url: String(v.url) };
   if (transport !== undefined) server.transport = transport as string;
   if (v.headers !== undefined) {
     if (typeof v.headers !== "object" || v.headers === null || Object.values(v.headers).some((x) => typeof x !== "string")) {
-      errors.push(`«${where}.headers» deve essere un oggetto di testi.`);
+      errors.push(pick(`«${where}.headers» deve essere un oggetto di testi.`, `"${where}.headers" must be an object of texts.`));
       return null;
     }
     server.headers = v.headers as Record<string, string>;
@@ -386,7 +386,7 @@ export async function loadConfig(): Promise<{ config: AppConfig; errors: string[
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    return { config: structuredClone(configTemplate), errors: [`config.json non è JSON valido: ${String(e)}`] };
+    return { config: structuredClone(configTemplate), errors: [pick(`config.json non è JSON valido: ${String(e)}`, `config.json is not valid JSON: ${String(e)}`)] };
   }
   const result = validateConfig(raw);
   // Un file nel vecchio formato si riscrive subito, così gli id dei provider restano stabili.
@@ -557,7 +557,7 @@ export async function deleteKnowledgeBase(id: string): Promise<void> {
 export function addKnowledgeFile(id: string, file: File, doc: KnowledgeDoc, data: Uint8Array): Promise<void> {
   return serial(async () => {
     const kb = await loadKnowledgeBase(id);
-    if (!kb) throw new Error("Knowledge non trovata");
+    if (!kb) throw new Error(pick("Knowledge non trovata", "Knowledge not found"));
     const b = await backend();
     const name = safeFileName(file.name);
     const old = kb.files.find((f) => f.name === name);

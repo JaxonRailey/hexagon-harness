@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /** Ripetizioni dopo le quali il modello riceve una nota. */
 export const STALL_AT = 3;
 
@@ -37,16 +38,13 @@ export class StallDetector {
     this.errors = failed ? this.errors + 1 : 0;
 
     if (hit(same)) {
-      return `Hai ripetuto ${same} volte la stessa chiamata con lo stesso esito: se non stai aspettando qualcosa, rifarla non cambierà nulla. Cambia approccio oppure concludi spiegando cosa ti blocca.`;
+      return t.prompt.stallSame(same);
     }
     if (hit(sameCommand)) {
-      return (
-        `Questo comando è fallito ${sameCommand} volte di fila: l'ipotesi su cui lavori è probabilmente sbagliata. ` +
-        "Rileggi l'errore per intero, isola il caso più piccolo che fallisce e verifica la causa prima di modificare altro."
-      );
+      return t.prompt.stallCommand(sameCommand);
     }
     if (hit(this.errors)) {
-      return `${this.errors} operazioni di fila non riuscite. Fermati e controlla lo stato reale (percorsi, contenuto dei file, messaggio d'errore) prima di riprovare.`;
+      return t.prompt.stallErrors(this.errors);
     }
     return undefined;
   }

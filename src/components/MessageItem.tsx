@@ -125,7 +125,7 @@ function AskView({ args, result, onAnswer }: { args: string; result?: ChatMessag
   }
   if (!q) return null;
   const answered = result && !result.running && !result.error;
-  const answer = answered ? result.content.replace(/^Risposta dell'utente: /, "") : "";
+  const answer = answered ? result.content.replace(/^(Risposta dell'utente|User's answer): /, "") : "";
   const submit = () => {
     if (other.trim() && onAnswer) onAnswer(other.trim());
   };
@@ -165,7 +165,7 @@ function Sources({ sources }: { sources: Source[] }) {
       <div className="source-list">
         {sources.map((s) => (
           <button key={s.n} className={"source" + (open === s.n ? " active" : "")} onClick={() => setOpen(open === s.n ? null : s.n)}>
-            <span className="source-n">{s.n}</span> {s.docName} <span className="muted">· parte {s.chunk + 1}</span>
+            <span className="source-n">{s.n}</span> {s.docName} <span className="muted">· {t.prompt.sourcePart(s.chunk + 1)}</span>
           </button>
         ))}
       </div>

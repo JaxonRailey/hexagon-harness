@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import type { ChatMode, ConfirmRequest, ImageRef, KnowledgeDoc, MemoryScope, Skill } from "../types";
 import { backend } from "./backend";
 import { commandControl, formatResult, runCommand, timeoutSeconds } from "./commands";
@@ -64,10 +65,10 @@ function loopTools(loop: LoopTools): ToolImpl[] {
     {
       spec: fn(
         "loop_start",
-        "Avvia un loop agentico con una skill ciclica già caricata: dopo ogni tua risposta Hexagon ti rilancia, finché non chiami loop_finish.",
+        pick("Avvia un loop agentico con una skill ciclica già caricata: dopo ogni tua risposta Hexagon ti rilancia, finché non chiami loop_finish.", "Starts an agentic loop with a cyclic skill that is already loaded: after each of your replies Hexagon relaunches you, until you call loop_finish."),
         {
-          skill: { type: "string", description: "Nome della skill ciclica." },
-          goal: { type: "string", description: "Obiettivo del loop, in una o due frasi." },
+          skill: { type: "string", description: pick("Nome della skill ciclica.", "Name of the cyclic skill.") },
+          goal: { type: "string", description: pick("Obiettivo del loop, in una o due frasi.", "Goal of the loop, in one or two sentences.") },
         },
         ["skill", "goal"],
       ),
@@ -76,8 +77,8 @@ function loopTools(loop: LoopTools): ToolImpl[] {
       },
     },
     {
-      spec: fn("loop_finish", "Chiude il loop agentico in corso: obiettivo raggiunto, oppure impossibile proseguire.", {
-        summary: { type: "string", description: "Com'è finito il lavoro, in poche righe." },
+      spec: fn("loop_finish", pick("Chiude il loop agentico in corso: obiettivo raggiunto, oppure impossibile proseguire.", "Ends the running agentic loop: goal reached, or impossible to continue."), {
+        summary: { type: "string", description: pick("Com'è finito il lavoro, in poche righe.", "How the work ended, in a few lines.") },
       }, ["summary"]),
       async run(args) {
         return loop.finish(str(args, "summary"));
@@ -101,25 +102,25 @@ export interface MemoryTools {
 function memoryTools(mem: MemoryTools): ToolImpl[] {
   const scopeOf = (args: Record<string, unknown>): MemoryScope => {
     const scope = args.scope === "project" ? "project" : "global";
-    if (scope === "project" && !mem.project) throw new Error("Questa chat non ha una cartella di lavoro: usa scope \"global\".");
+    if (scope === "project" && !mem.project) throw new Error(pick("Questa chat non ha una cartella di lavoro: usa scope \"global\".", "This chat has no working folder: use scope \"global\"."));
     return scope;
   };
   const scopeParam = {
     type: "string",
     enum: mem.project ? ["global", "project"] : ["global"],
-    description: "\"global\" per ciò che riguarda l'utente (vale in tutte le chat)" +
-      (mem.project ? ", \"project\" per ciò che riguarda il progetto della cartella di lavoro." : "."),
+    description: pick("\"global\" per ciò che riguarda l'utente (vale in tutte le chat)", "\"global\" for what concerns the user (applies in all chats)") +
+      (mem.project ? pick(", \"project\" per ciò che riguarda il progetto della cartella di lavoro.", ", \"project\" for what concerns the working folder's project.") : "."),
   };
   return [
     {
       spec: fn(
         "remember",
-        "Salva un ricordo per le chat future: una frase breve e autonoma. Con «replaces» sostituisce un ricordo superato " +
-          "(indicane il testo esatto come compare nella sezione Memoria).",
+        pick("Salva un ricordo per le chat future: una frase breve e autonoma. Con «replaces» sostituisce un ricordo superato ", "Saves a memory for future chats: one short, self-contained sentence. With \"replaces\" it replaces an outdated memory ") +
+          pick("(indicane il testo esatto come compare nella sezione Memoria).", "(give its exact text as it appears in the Memory section)."),
         {
-          text: { type: "string", description: "Il ricordo, una frase (massimo 300 caratteri)." },
+          text: { type: "string", description: pick("Il ricordo, una frase (massimo 300 caratteri).", "The memory, one sentence (at most 300 characters).") },
           scope: scopeParam,
-          replaces: { type: "string", description: "Testo esatto del ricordo da sostituire, se ne aggiorna uno." },
+          replaces: { type: "string", description: pick("Testo esatto del ricordo da sostituire, se ne aggiorna uno.", "Exact text of the memory to replace, if updating one.") },
         },
         ["text", "scope"],
       ),
@@ -131,8 +132,8 @@ function memoryTools(mem: MemoryTools): ToolImpl[] {
       },
     },
     {
-      spec: fn("forget", "Cancella un ricordo non più valido, indicandone il testo esatto.", {
-        text: { type: "string", description: "Testo esatto del ricordo da cancellare." },
+      spec: fn("forget", pick("Cancella un ricordo non più valido, indicandone il testo esatto.", "Deletes a memory that is no longer valid, giving its exact text."), {
+        text: { type: "string", description: pick("Testo esatto del ricordo da cancellare.", "Exact text of the memory to delete.") },
         scope: scopeParam,
       }, ["text", "scope"]),
       async run(args) {
@@ -153,7 +154,7 @@ const MAX_OPTIONS = 5;
 /** Legge gli argomenti di ask_user, anche quando il modello li manda in forma imperfetta. */
 export function parseAsk(args: Record<string, unknown>): AskQuestion {
   const question = typeof args.question === "string" ? args.question.trim() : "";
-  if (!question) throw new Error("Parametro «question» mancante");
+  if (!question) throw new Error(pick("Parametro «question» mancante", "Missing parameter \"question\""));
   const raw = Array.isArray(args.options) ? args.options : [];
   const options = [...new Set(raw.map((o) => (typeof o === "string" ? o : (o as { label?: unknown })?.label)).filter((o): o is string => typeof o === "string" && !!o.trim()).map((o) => o.trim()))];
   return { question, options: options.slice(0, MAX_OPTIONS) };
@@ -163,17 +164,17 @@ function inspectTool(inspect: NonNullable<ToolContext["inspectPage"]>): ToolImpl
   return {
     spec: fn(
       "inspect_page",
-      "Apre una pagina web della cartella di lavoro con Go Live (server locale) come farebbe un browser e restituisce " +
-        "titolo, testo visibile, errori e avvisi della console JavaScript e risorse non caricate, più uno screenshot se richiesto. " +
-        "Usalo per verificare pagine HTML/CSS/JS dopo averle create o modificate. Non modifica nulla.",
+      pick("Apre una pagina web della cartella di lavoro con Go Live (server locale) come farebbe un browser e restituisce ", "Opens a web page of the working folder with Go Live (local server) as a browser would and returns ") +
+        pick("titolo, testo visibile, errori e avvisi della console JavaScript e risorse non caricate, più uno screenshot se richiesto. ", "title, visible text, JavaScript console errors and warnings and resources that failed to load, plus a screenshot if requested. ") +
+        pick("Usalo per verificare pagine HTML/CSS/JS dopo averle create o modificate. Non modifica nulla.", "Use it to verify HTML/CSS/JS pages after creating or modifying them. It changes nothing."),
       {
-        path: { type: "string", description: "Percorso relativo della pagina (es. \"index.html\" o \"docs/\"); vuoto = pagina principale." },
-        screenshot: { type: "boolean", description: "true per ricevere anche un'immagine della pagina (solo se sai leggere le immagini). Predefinito true." },
+        path: { type: "string", description: pick("Percorso relativo della pagina (es. \"index.html\" o \"docs/\"); vuoto = pagina principale.", "Relative path of the page (e.g. \"index.html\" or \"docs/\"); empty = main page.") },
+        screenshot: { type: "boolean", description: pick("true per ricevere anche un'immagine della pagina (solo se sai leggere le immagini). Predefinito true.", "true to also receive an image of the page (only if you can read images). Default true.") },
       },
     ),
     async run(args, opts) {
       const path = typeof args.path === "string" ? args.path : "";
-      if (path.split(/[\\/]/).includes("..")) throw new Error("Percorso non consentito");
+      if (path.split(/[\\/]/).includes("..")) throw new Error(pick("Percorso non consentito", "Path not allowed"));
       return inspect(path, args.screenshot !== false, opts.signal);
     },
   };
@@ -183,17 +184,17 @@ function askTool(ask: NonNullable<ToolContext["askUser"]>): ToolImpl {
   return {
     spec: fn(
       ASK_TOOL,
-      "Fa una domanda all'utente e attende la risposta. Una sola domanda per chiamata, con 2-4 risposte suggerite brevi; " +
-        "l'utente può sceglierne una o scrivere una risposta diversa.",
+      pick("Fa una domanda all'utente e attende la risposta. Una sola domanda per chiamata, con 2-4 risposte suggerite brevi; ", "Asks the user a question and waits for the answer. One question per call, with 2-4 short suggested answers; ") +
+        pick("l'utente può sceglierne una o scrivere una risposta diversa.", "the user can pick one or write a different answer."),
       {
-        question: { type: "string", description: "La domanda, breve e chiara." },
-        options: { type: "array", items: { type: "string" }, description: "Da 2 a 4 risposte suggerite, brevi." },
+        question: { type: "string", description: pick("La domanda, breve e chiara.", "The question, short and clear.") },
+        options: { type: "array", items: { type: "string" }, description: pick("Da 2 a 4 risposte suggerite, brevi.", "2 to 4 short suggested answers.") },
       },
       ["question", "options"],
     ),
     async run(args, opts) {
       const answer = await ask(parseAsk(args), opts.signal);
-      return `Risposta dell'utente: ${answer}`;
+      return pick(`Risposta dell'utente: ${answer}`, `User's answer: ${answer}`);
     },
   };
 }
@@ -223,11 +224,11 @@ function str(args: Record<string, unknown>, key: string, fallback?: string): str
   const v = args[key];
   if (typeof v === "string") return v;
   if (fallback !== undefined) return fallback;
-  throw new Error(`Parametro «${key}» mancante`);
+  throw new Error(pick(`Parametro «${key}» mancante`, `Missing parameter "${key}"`));
 }
 
 function truncate(text: string): string {
-  return text.length > MAX_OUTPUT ? text.slice(0, MAX_OUTPUT) + `\n\n[… troncato, ${text.length - MAX_OUTPUT} caratteri omessi]` : text;
+  return text.length > MAX_OUTPUT ? text.slice(0, MAX_OUTPUT) + pick(`\n\n[… troncato, ${text.length - MAX_OUTPUT} caratteri omessi]`, `\n\n[… truncated, ${text.length - MAX_OUTPUT} characters omitted]`) : text;
 }
 
 /** true se tutti gli a capo del file sono CRLF (con a capo misti non si tocca nulla). */
@@ -243,7 +244,7 @@ function toCrlf(text: string): string {
 export function readRange(text: string, start?: number, limit?: number, onRead?: (from: number, count: number) => void): string {
   const lines = text.split("\n");
   const from = Math.max(1, Math.floor(start ?? 1));
-  if (from > lines.length) throw new Error(`Il file ha ${lines.length} righe: la riga ${from} non esiste.`);
+  if (from > lines.length) throw new Error(pick(`Il file ha ${lines.length} righe: la riga ${from} non esiste.`, `The file has ${lines.length} lines: line ${from} does not exist.`));
   const max = limit && limit >= 1 ? Math.floor(limit) : Infinity;
   const shown: string[] = [];
   for (let size = 0; from - 1 + shown.length < lines.length && shown.length < max; ) {
@@ -260,7 +261,7 @@ export function readRange(text: string, start?: number, limit?: number, onRead?:
   // Una riga troncata non conta come letta.
   if (shown[0]?.startsWith(lines[from - 1])) onRead?.(from, shown.length);
   const out = shown.join("\n");
-  return last < lines.length ? `${out}\n\n[… righe ${from}-${last} di ${lines.length}: per continuare usa start_line ${last + 1}]` : out;
+  return last < lines.length ? pick(`${out}\n\n[… righe ${from}-${last} di ${lines.length}: per continuare usa start_line ${last + 1}]`, `${out}\n\n[… lines ${from}-${last} of ${lines.length}: to continue use start_line ${last + 1}]`) : out;
 }
 
 function num(args: Record<string, unknown>, key: string): number | undefined {
@@ -315,15 +316,15 @@ class SeenFiles {
 
 /** Sostituisce `oldText` con `newText`, che deve comparire una sola volta. */
 export function applyEdit(content: string, oldText: string, newText: string): string {
-  if (!oldText) throw new Error("«old_text» non può essere vuoto");
+  if (!oldText) throw new Error(pick("«old_text» non può essere vuoto", "\"old_text\" cannot be empty"));
   // I modelli scrivono a capo semplici: nei file Windows (CRLF) il testo non si troverebbe mai.
   if (isCrlf(content)) [oldText, newText] = [toCrlf(oldText), toCrlf(newText)];
   const first = content.indexOf(oldText);
-  if (first === -1) throw new Error("Testo da sostituire non trovato nel file. Rileggi il file e riprova.");
+  if (first === -1) throw new Error(pick("Testo da sostituire non trovato nel file. Rileggi il file e riprova.", "Text to replace not found in the file. Re-read the file and try again."));
   if (content.indexOf(oldText, first + 1) !== -1) {
     const lines: number[] = [];
     for (let at = first; at !== -1 && lines.length < 10; at = content.indexOf(oldText, at + 1)) lines.push(content.slice(0, at).split("\n").length);
-    throw new Error(`Il testo da sostituire compare più volte (righe ${lines.join(", ")}): includi più righe di contesto per renderlo unico.`);
+    throw new Error(pick(`Il testo da sostituire compare più volte (righe ${lines.join(", ")}): includi più righe di contesto per renderlo unico.`, `The text to replace appears more than once (lines ${lines.join(", ")}): include more lines of context to make it unique.`));
   }
   return content.slice(0, first) + newText + content.slice(first + oldText.length);
 }
@@ -332,20 +333,20 @@ function commandTool(root: string, unverified: Unverified, confirm: ToolContext[
   return {
     spec: fn(
       "run_command",
-      "Esegue un comando nella cartella di lavoro (test, build, git…). Non usarlo per leggere o modificare file.",
+      pick("Esegue un comando nella cartella di lavoro (test, build, git…). Non usarlo per leggere o modificare file.", "Runs a command in the working folder (tests, build, git…). Do not use it to read or modify files."),
       {
-        command: { type: "string", description: "Riga di comando." },
-        timeout_seconds: { type: "number", description: "Predefinito 120, massimo 600." },
+        command: { type: "string", description: pick("Riga di comando.", "Command line.") },
+        timeout_seconds: { type: "number", description: pick("Predefinito 120, massimo 600.", "Default 120, maximum 600.") },
       },
       ["command"],
     ),
     async run(args, opts) {
       const command = str(args, "command").trim();
-      if (!command) throw new Error("Comando vuoto");
+      if (!command) throw new Error(pick("Comando vuoto", "Empty command"));
       const ok = await confirm({ kind: "command", command, cwd: root });
       unverified.ran(command);
       if (!ok) {
-        return "L'utente ha rifiutato il comando. Chiedi come preferisce procedere.";
+        return pick("L'utente ha rifiutato il comando. Chiedi come preferisce procedere.", "The user rejected the command. Ask how they prefer to proceed.");
       }
       // Un'istantanea non riuscita non blocca il comando: semplicemente non sarà annullabile.
       await beforeCommand?.(command).catch(() => {});
@@ -366,39 +367,39 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
     if (known === before) return;
     throw new Error(
       known === undefined
-        ? `${path} esiste già e non l'hai letto per intero: leggilo con read_file prima di riscriverlo, oppure cambia solo una parte con edit_file.`
-        : `${path} è cambiato da quando l'hai letto: rileggilo con read_file prima di riscriverlo.`,
+        ? pick(`${path} esiste già e non l'hai letto per intero: leggilo con read_file prima di riscriverlo, oppure cambia solo una parte con edit_file.`, `${path} already exists and you have not read it in full: read it with read_file before rewriting it, or change only a part with edit_file.`)
+        : pick(`${path} è cambiato da quando l'hai letto: rileggilo con read_file prima di riscriverlo.`, `${path} has changed since you read it: re-read it with read_file before rewriting it.`),
     );
   };
   const write = async (path: string, before: string | null, after: string, wholeFile = false) => {
     if (ctx.writeScope && !inArea(path, ctx.writeScope)) {
       throw new Error(
         ctx.writeScope.length
-          ? `File fuori dalla tua area: puoi modificare solo ${ctx.writeScope.join(", ")}. Gli altri file sono assegnati ad altri agenti.`
-          : "Il tuo compito è di sola lettura: non puoi modificare file.",
+          ? pick(`File fuori dalla tua area: puoi modificare solo ${ctx.writeScope.join(", ")}. Gli altri file sono assegnati ad altri agenti.`, `File outside your area: you can only modify ${ctx.writeScope.join(", ")}. The other files are assigned to other agents.`)
+          : pick("Il tuo compito è di sola lettura: non puoi modificare file.", "Your task is read-only: you cannot modify files."),
       );
     }
     const memory = ctx.memoryConfirm && isMemoryFile(path) ? true : undefined;
     if (!(await confirm({ kind: "write", path, before, after, ...(memory && { memory }) }))) {
-      return "L'utente ha rifiutato la modifica. Chiedi come preferisce procedere.";
+      return pick("L'utente ha rifiutato la modifica. Chiedi come preferisce procedere.", "The user rejected the change. Ask how they prefer to proceed.");
     }
     await (await backend()).write(root, path, after);
     unverified.wrote(path);
     ctx.onChange?.({ path, before, after });
     // Dopo edit_file si conosce tutto il file solo se lo si conosceva già.
     if (before === null || wholeFile || seen.get(path) === before) seen.set(path, after);
-    return before === null ? `File creato: ${path}` : `File aggiornato: ${path}`;
+    return before === null ? pick(`File creato: ${path}`, `File created: ${path}`) : pick(`File aggiornato: ${path}`, `File updated: ${path}`);
   };
 
   return [
     {
-      spec: fn("list_files", "Elenca file e cartelle.", {
-        path: { type: "string", description: "Cartella (vuoto = radice)." },
-        recursive: { type: "boolean", description: "Includi le sottocartelle." },
+      spec: fn("list_files", pick("Elenca file e cartelle.", "Lists files and folders."), {
+        path: { type: "string", description: pick("Cartella (vuoto = radice).", "Folder (empty = root).") },
+        recursive: { type: "boolean", description: pick("Includi le sottocartelle.", "Include subfolders.") },
       }),
       async run(args) {
         const entries = await (await backend()).list(root, str(args, "path", ""), args.recursive === true);
-        if (!entries.length) return "(cartella vuota)";
+        if (!entries.length) return pick("(cartella vuota)", "(empty folder)");
         const lines = entries.map((e) => (e.isDir ? `${e.path}/` : `${e.path} (${e.size} B)`));
         // Con le sottocartelle, le cartelle si vedono già dai percorsi dei file: restano solo quelle vuote.
         const parents = new Set(entries.map((e) => e.path.slice(0, e.path.lastIndexOf("/") + 1)));
@@ -406,28 +407,28 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
         let n = 0;
         for (let size = 0; n < shown.length && (size += shown[n].length + 1) <= MAX_LIST; ) n++;
         const list = shown.slice(0, n).join("\n");
-        return n < shown.length ? `${list}\n\n[… altri ${shown.length - n}: elenca una sottocartella con path]` : list;
+        return n < shown.length ? pick(`${list}\n\n[… altri ${shown.length - n}: elenca una sottocartella con path]`, `${list}\n\n[… ${shown.length - n} more: list a subfolder with path]`) : list;
       },
     },
     {
-      spec: fn("read_file", "Legge un file di testo, anche solo in parte.", {
+      spec: fn("read_file", pick("Legge un file di testo, anche solo in parte.", "Reads a text file, even only partially."), {
         path: { type: "string" },
-        start_line: { type: "number", description: "Prima riga (predefinito 1)." },
+        start_line: { type: "number", description: pick("Prima riga (predefinito 1).", "First line (default 1).") },
         max_lines: { type: "number" },
       }, ["path"]),
       async run(args) {
         const path = str(args, "path");
         const text = await (await backend()).read(root, path);
-        if (text === null) throw new Error(`File non trovato: ${path}`);
+        if (text === null) throw new Error(pick(`File non trovato: ${path}`, `File not found: ${path}`));
         const start = num(args, "start_line");
         return readRange(text, start, num(args, "max_lines"), (from, count) => seen.read(path, text, from, count));
       },
     },
     {
-      spec: fn("search_files", "Cerca un testo nei file, senza distinguere maiuscole.", {
-        query: { type: "string", description: "Testo semplice, non un'espressione regolare." },
-        path: { type: "string", description: "Facoltativo: cerca solo in questa cartella o file." },
-        extension: { type: "string", description: "Facoltativo: solo i file con questa estensione." },
+      spec: fn("search_files", pick("Cerca un testo nei file, senza distinguere maiuscole.", "Searches for a text in the files, case-insensitive."), {
+        query: { type: "string", description: pick("Testo semplice, non un'espressione regolare.", "Plain text, not a regular expression.") },
+        path: { type: "string", description: pick("Facoltativo: cerca solo in questa cartella o file.", "Optional: search only in this folder or file.") },
+        extension: { type: "string", description: pick("Facoltativo: solo i file con questa estensione.", "Optional: only files with this extension.") },
       }, ["query"]),
       async run(args) {
         const scope = pathKey(str(args, "path", ""));
@@ -439,8 +440,8 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
           return (!scope || p === scope || p.startsWith(`${scope}/`)) && (!ext || p.endsWith(`.${ext}`));
         });
         const cut = hits.length > MAX_HITS || found.length >= MAX_SCAN;
-        const note = cut ? "\n\n[… elenco incompleto: restringi la ricerca con un testo più preciso, path o extension]" : "";
-        if (!hits.length) return `Nessun risultato.${note}`;
+        const note = cut ? pick("\n\n[… elenco incompleto: restringi la ricerca con un testo più preciso, path o extension]", "\n\n[… incomplete list: narrow the search with more precise text, path or extension]") : "";
+        if (!hits.length) return pick(`Nessun risultato.${note}`, `No results.${note}`);
         // Il percorso una volta per file.
         const byFile = new Map<string, string[]>();
         for (const h of hits.slice(0, MAX_HITS)) byFile.set(h.path, [...(byFile.get(h.path) ?? []), `${h.line}: ${h.text}`]);
@@ -448,7 +449,7 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
       },
     },
     {
-      spec: fn("write_file", "Crea un file o lo riscrive per intero. Per cambiarne una parte usa edit_file.", {
+      spec: fn("write_file", pick("Crea un file o lo riscrive per intero. Per cambiarne una parte usa edit_file.", "Creates a file or rewrites it entirely. To change a part of it use edit_file."), {
         path: { type: "string" },
         content: { type: "string" },
       }, ["path", "content"]),
@@ -461,15 +462,15 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
       },
     },
     {
-      spec: fn("edit_file", "Sostituisce in un file un testo esatto, che deve comparire una sola volta.", {
+      spec: fn("edit_file", pick("Sostituisce in un file un testo esatto, che deve comparire una sola volta.", "Replaces an exact text in a file, which must appear only once."), {
         path: { type: "string" },
-        old_text: { type: "string", description: "Il minimo che lo rende unico." },
+        old_text: { type: "string", description: pick("Il minimo che lo rende unico.", "The minimum that makes it unique.") },
         new_text: { type: "string" },
       }, ["path", "old_text", "new_text"]),
       async run(args) {
         const path = str(args, "path");
         const before = await (await backend()).read(root, path);
-        if (before === null) throw new Error(`File non trovato: ${path}`);
+        if (before === null) throw new Error(pick(`File non trovato: ${path}`, `File not found: ${path}`));
         return write(path, before, applyEdit(before, str(args, "old_text"), str(args, "new_text")));
       },
     },
@@ -479,13 +480,13 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
 function skillTools(skills: Skill[]): ToolImpl[] {
   const find = (name: string) => {
     const s = skills.find((x) => x.name === name || x.folder === name);
-    if (!s) throw new Error(`Skill non trovata: ${name}. Disponibili: ${skills.map((x) => x.name).join(", ")}`);
+    if (!s) throw new Error(pick(`Skill non trovata: ${name}. Disponibili: ${skills.map((x) => x.name).join(", ")}`, `Skill not found: ${name}. Available: ${skills.map((x) => x.name).join(", ")}`));
     return s;
   };
   return [
     {
-      spec: fn("load_skill", "Carica le istruzioni complete di una skill.", {
-        name: { type: "string", description: "Nome della skill." },
+      spec: fn("load_skill", pick("Carica le istruzioni complete di una skill.", "Loads the full instructions of a skill."), {
+        name: { type: "string", description: pick("Nome della skill.", "Name of the skill.") },
       }, ["name"]),
       async run(args) {
         const s = find(str(args, "name"));
@@ -493,22 +494,22 @@ function skillTools(skills: Skill[]): ToolImpl[] {
           .filter((f) => !f.isDir && f.name !== "SKILL.md")
           .map((f) => f.path.replace(`skills/${s.folder}/`, ""));
         const extra = files.length
-          ? `\n\n---\nFile aggiuntivi della skill (leggibili con read_skill_file): ${files.join(", ")}`
+          ? pick(`\n\n---\nFile aggiuntivi della skill (leggibili con read_skill_file): ${files.join(", ")}`, `\n\n---\nAdditional files of the skill (readable with read_skill_file): ${files.join(", ")}`)
           : "";
         return truncate(s.body + extra);
       },
     },
     {
-      spec: fn("read_skill_file", "Legge un file aggiuntivo all'interno di una skill.", {
-        name: { type: "string", description: "Nome della skill." },
-        path: { type: "string", description: "Percorso relativo del file nella skill." },
+      spec: fn("read_skill_file", pick("Legge un file aggiuntivo all'interno di una skill.", "Reads an additional file inside a skill."), {
+        name: { type: "string", description: pick("Nome della skill.", "Name of the skill.") },
+        path: { type: "string", description: pick("Percorso relativo del file nella skill.", "Relative path of the file in the skill.") },
       }, ["name", "path"]),
       async run(args) {
         const s = find(str(args, "name"));
         const rel = str(args, "path");
-        if (rel.split(/[\\/]/).includes("..")) throw new Error("Percorso non consentito");
+        if (rel.split(/[\\/]/).includes("..")) throw new Error(pick("Percorso non consentito", "Path not allowed"));
         const text = await (await backend()).read(null, `skills/${s.folder}/${rel}`);
-        if (text === null) throw new Error(`File non trovato nella skill: ${rel}`);
+        if (text === null) throw new Error(pick(`File non trovato nella skill: ${rel}`, `File not found in the skill: ${rel}`));
         return truncate(text);
       },
     },
@@ -518,12 +519,12 @@ function skillTools(skills: Skill[]): ToolImpl[] {
 function knowledgeTools(docs: KnowledgeDoc[]): ToolImpl[] {
   return [
     {
-      spec: fn("search_knowledge", "Cerca altri passaggi nei documenti della knowledge.", {
-        query: { type: "string", description: "Parole chiave da cercare." },
+      spec: fn("search_knowledge", pick("Cerca altri passaggi nei documenti della knowledge.", "Searches for more passages in the knowledge documents."), {
+        query: { type: "string", description: pick("Parole chiave da cercare.", "Keywords to search for.") },
       }, ["query"]),
       async run(args) {
         const found = searchDocs(docs, str(args, "query"), 8);
-        if (!found.length) return "Nessun passaggio pertinente.";
+        if (!found.length) return pick("Nessun passaggio pertinente.", "No relevant passage.");
         return truncate(found.map((s) => `${s.docName} (parte ${s.chunk + 1}):\n${s.text}`).join("\n\n---\n\n"));
       },
     },
@@ -546,7 +547,7 @@ function mcpTools(servers: string[], results: ResultStore, confirm: ToolContext[
     },
     async run(args: Record<string, unknown>) {
       if (!(await confirm({ kind: "mcp", server: server.name, tool: tool.name, args }))) {
-        return "L'utente ha rifiutato la chiamata allo strumento.";
+        return pick("L'utente ha rifiutato la chiamata allo strumento.", "The user rejected the tool call.");
       }
       const res = await mcp.call(server.name, tool.name, args);
       if (res.isError) throw new Error(res.text);
@@ -560,7 +561,7 @@ function mcpTools(servers: string[], results: ResultStore, confirm: ToolContext[
 /** Lettura a pezzi dei risultati MCP lunghi. */
 function resultTool(results: ResultStore): ToolImpl {
   return {
-    spec: fn("read_result", "Legge il resto di un risultato troncato, o le parti che contengono un testo.", {
+    spec: fn("read_result", pick("Legge il resto di un risultato troncato, o le parti che contengono un testo.", "Reads the rest of a truncated result, or the parts that contain a text."), {
       id: { type: "number" },
       query: { type: "string" },
       offset: { type: "number" },
@@ -574,31 +575,31 @@ function resultTool(results: ResultStore): ToolImpl {
 /** Con molti strumenti MCP si manda solo il catalogo: gli schemi si chiedono, e restano in cronologia. */
 function deferred(tools: ToolImpl[]): ToolImpl[] {
   const byName = new Map(tools.map((t) => [t.spec.function.name, t]));
-  const pick = (name: string) => {
+  const toolByName = (name: string) => {
     const t = byName.get(name.trim());
-    if (!t) throw new Error(`Strumento sconosciuto: ${name}. Usa un nome del catalogo di find_tools.`);
+    if (!t) throw new Error(pick(`Strumento sconosciuto: ${name}. Usa un nome del catalogo di find_tools.`, `Unknown tool: ${name}. Use a name from the find_tools catalog.`));
     return t;
   };
   return [
     {
-      spec: fn("find_tools", `Restituisce gli schemi degli strumenti indicati, da usare con call_tool. Catalogo:\n${catalog(tools.map((t) => t.spec))}`, {
-        names: { type: "array", items: { type: "string" }, description: "Nomi dal catalogo, tutti quelli che servono." },
+      spec: fn("find_tools", pick(`Restituisce gli schemi degli strumenti indicati, da usare con call_tool. Catalogo:\n${catalog(tools.map((t) => t.spec))}`, `Returns the schemas of the given tools, to use with call_tool. Catalog:\n${catalog(tools.map((t) => t.spec))}`), {
+        names: { type: "array", items: { type: "string" }, description: pick("Nomi dal catalogo, tutti quelli che servono.", "Names from the catalog, all the ones you need.") },
       }, ["names"]),
       async run(args) {
         const names = (Array.isArray(args.names) ? args.names : [args.names]).filter((n): n is string => typeof n === "string");
-        if (!names.length) throw new Error("Parametro «names» mancante");
-        return names.map((n) => JSON.stringify(pick(n).spec.function)).join("\n");
+        if (!names.length) throw new Error(pick("Parametro «names» mancante", "Missing parameter \"names\""));
+        return names.map((n) => JSON.stringify(toolByName(n).spec.function)).join("\n");
       },
     },
     {
-      spec: fn("call_tool", "Esegue uno strumento del catalogo di find_tools, dopo averne letto lo schema.", {
+      spec: fn("call_tool", pick("Esegue uno strumento del catalogo di find_tools, dopo averne letto lo schema.", "Runs a tool from the find_tools catalog, after reading its schema."), {
         name: { type: "string" },
-        args: { type: "object", description: "Argomenti secondo lo schema." },
+        args: { type: "object", description: pick("Argomenti secondo lo schema.", "Arguments according to the schema.") },
       }, ["name"]),
       async run(args, opts) {
-        const tool = pick(str(args, "name"));
+        const tool = toolByName(str(args, "name"));
         const raw = typeof args.args === "string" ? (JSON.parse(args.args || "{}") as unknown) : args.args ?? {};
-        if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("«args» deve essere un oggetto JSON");
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(pick("«args» deve essere un oggetto JSON", "\"args\" must be a JSON object"));
         return tool.run(raw as Record<string, unknown>, opts);
       },
     },
@@ -651,18 +652,18 @@ export class Toolbox {
   /** Esegue uno strumento e restituisce sempre un testo per il modello, anche in caso di errore. */
   async run(name: string, rawArgs: string, opts: RunOptions = {}): Promise<{ output: string; error: boolean; images?: ImageRef[] }> {
     const tool = this.tools.get(name);
-    if (!tool) return { output: `Strumento sconosciuto: ${name}`, error: true };
+    if (!tool) return { output: pick(`Strumento sconosciuto: ${name}`, `Unknown tool: ${name}`), error: true };
     let args: Record<string, unknown>;
     try {
       args = rawArgs.trim() ? JSON.parse(rawArgs) : {};
     } catch {
-      return { output: "Argomenti non validi: serve un oggetto JSON.", error: true };
+      return { output: pick("Argomenti non validi: serve un oggetto JSON.", "Invalid arguments: a JSON object is required."), error: true };
     }
     try {
       const res = await tool.run(args, opts);
       return typeof res === "string" ? { output: res, error: false } : { output: res.text, error: false, images: res.images };
     } catch (e) {
-      return { output: `Errore: ${e instanceof Error ? e.message : String(e)}`, error: true };
+      return { output: pick(`Errore: ${e instanceof Error ? e.message : String(e)}`, `Error: ${e instanceof Error ? e.message : String(e)}`), error: true };
     }
   }
 }

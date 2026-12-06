@@ -11,26 +11,9 @@ export const MAX_PARALLEL = 4;
 /** Passaggi con strumenti concessi al coordinatore per capire come dividere. */
 export const ANALYSIS_STEPS = 5;
 
-export const COORDINATOR_PROMPT =
-  "## Coordinatore\n" +
-  "Sei il coordinatore di una squadra di agenti. Non svolgi la richiesta: decidi se conviene dividerla in parti da svolgere in parallelo.\n" +
-  "- Dividi **solo** se ci sono almeno 2 parti davvero indipendenti e abbastanza grandi da valerne la pena. " +
-  "Per richieste piccole, domande, spiegazioni o lavori molto intrecciati non dividere.\n" +
-  "- Se dalla sola richiesta è evidente che non conviene dividere, rispondi subito senza usare strumenti.\n" +
-  "- Altrimenti esplora il minimo indispensabile (list_files, search_files, read_file) per capire quali file toccare.\n" +
-  `- Al massimo ${MAX_TASKS} parti. Ogni parte ha un'area: i file e le cartelle (percorsi relativi) che potrà modificare, compresi i file nuovi. ` +
-  "Le aree di parti diverse **non devono avere file né cartelle in comune**. Una parte che deve solo leggere ha l'area vuota.\n" +
-  "- In \"contracts\" scrivi ciò che le parti devono rispettare per combaciare: nomi, firme di funzioni, formati, file che si richiamano.\n" +
-  "- In \"context\" di ogni parte scrivi ciò che hai già scoperto e le serve, così l'agente non deve riesplorare.\n" +
-  "- Le istruzioni di ogni parte devono essere chiare e autonome: l'agente non vede la conversazione.\n\n" +
-  "Rispondi **solo** con un blocco JSON, senza altro testo:\n" +
-  "```json\n" +
-  '{"parallel": true, "contracts": "…", "tasks": [{"title": "Titolo breve", "instructions": "Cosa fare", "area": ["src/a.ts", "docs/"], "context": "…"}]}\n' +
-  "```\n" +
-  'Se non conviene dividere: `{"parallel": false}`.';
+export const COORDINATOR_PROMPT = t.prompt.coordinator(MAX_TASKS);
 
-export const CORRECTION_PROMPT =
-  'La risposta non era un JSON valido. Rispondi solo con il blocco JSON richiesto: {"parallel": false} oppure {"parallel": true, "contracts": "…", "tasks": [...]}.';
+export const CORRECTION_PROMPT = t.prompt.correction;
 
 export interface PlanTask {
   title: string;
@@ -242,34 +225,33 @@ export async function runMulti(deps: MultiDeps, signal: AbortSignal): Promise<Mu
 /** Messaggio iniziale di un sotto-agente: solo ciò che gli serve, non la conversazione. */
 export function taskBrief(task: SubTask, prompt: string, contracts?: string): string {
   return [
-    `## Il tuo compito: ${task.title}`,
+    t.prompt.taskTitle(task.title),
     task.instructions,
-    task.area.length ? `Area che puoi modificare: ${task.area.join(", ")}` : "Compito di sola lettura.",
-    task.context ? `## Cosa sa già il coordinatore\n${task.context}` : "",
-    contracts ? `## Regole comuni\n${contracts}` : "",
-    `## Richiesta originale dell'utente (per contesto; svolgi solo il tuo compito)\n${prompt}`,
+    task.area.length ? t.prompt.taskArea(task.area.join(", ")) : t.prompt.taskReadOnly,
+    task.context ? t.prompt.taskKnows + task.context : "",
+    contracts ? t.prompt.taskContracts + contracts : "",
+    t.prompt.taskOriginal + prompt,
   ].filter(Boolean).join("\n\n");
 }
 
 /** Messaggio iniziale del revisore: richiesta, regole comuni, resoconti e file modificati da ogni agente. */
 export function reviewBrief(run: MultiRun, prompt: string, changed: (task: SubTask) => string[]): string {
-  const label: Record<string, string> = { done: "completato", error: "errore", cancelled: "annullato", waiting: "non avviato", running: "in corso" };
-  const reports = run.tasks.map((t) => {
-    const files = changed(t);
+  const reports = run.tasks.map((task) => {
+    const files = changed(task);
     return [
-      `### ${t.title} — ${label[t.status]}`,
-      `Compito: ${t.instructions}`,
-      `Area: ${t.area.length ? t.area.join(", ") : "sola lettura"}`,
-      files.length ? `File modificati: ${files.join(", ")}` : "Nessun file modificato.",
-      t.result ? `Resoconto:\n${t.result}` : "",
-      t.error ? `Errore: ${t.error}` : "",
+      t.prompt.reviewTask(task.title, t.prompt.reviewStatus[task.status]),
+      t.prompt.reviewInstructions(task.instructions),
+      t.prompt.reviewArea(task.area.length ? task.area.join(", ") : t.prompt.reviewReadOnly),
+      files.length ? t.prompt.reviewFiles(files.join(", ")) : t.prompt.reviewNoFiles,
+      task.result ? t.prompt.reviewReport(task.result) : "",
+      task.error ? t.prompt.reviewError(task.error) : "",
     ].filter(Boolean).join("\n");
   });
   return [
-    `## Richiesta dell'utente\n${prompt}`,
-    run.contracts ? `## Regole comuni date agli agenti\n${run.contracts}` : "",
-    `## Lavoro degli agenti\n${reports.join("\n\n")}`,
-    "Ora rivedi, unisci e verifica come indicato, poi rispondi all'utente.",
+    t.prompt.reviewRequest(prompt),
+    run.contracts ? t.prompt.reviewContracts(run.contracts) : "",
+    t.prompt.reviewWork(reports.join("\n\n")),
+    t.prompt.reviewEnd,
   ].filter(Boolean).join("\n\n");
 }
 

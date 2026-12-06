@@ -1,5 +1,5 @@
 import type { ProviderConfig } from "../types";
-import { t } from "../i18n";
+import { t, pick } from "../i18n";
 import { backend } from "./backend";
 import { SseParser } from "./sse";
 
@@ -136,11 +136,11 @@ async function failure(res: Response, extra = ""): Promise<Error> {
   if (contextOverflow(text)) extra = t.context.overflow;
   const hint =
     res.status === 401 || res.status === 403
-      ? " Controlla la chiave API."
+      ? pick(" Controlla la chiave API.", " Check the API key.")
       : res.status === 404
-        ? " Controlla l'URL base del provider e il nome del modello."
+        ? pick(" Controlla l'URL base del provider e il nome del modello.", " Check the provider's base URL and the model name.")
         : "";
-  return new ProviderError(`Errore ${res.status}: ${message || res.statusText}.${hint}${extra}`, res.status, text || res.statusText);
+  return new ProviderError(pick(`Errore ${res.status}: ${message || res.statusText}.${hint}${extra}`, `Error ${res.status}: ${message || res.statusText}.${hint}${extra}`), res.status, text || res.statusText);
 }
 
 export function isConfigured(provider: ProviderConfig): boolean {
@@ -277,7 +277,7 @@ export async function* streamChat(
         continue;
       }
       const err = (json as { error?: { message?: string } })?.error;
-      if (err) throw new StreamError(err.message ?? "Errore dal provider", data);
+      if (err) throw new StreamError(err.message ?? pick("Errore dal provider", "Error from the provider"), data);
       const delta = parseChoice(json);
       if (delta) yield delta;
       const usage = parseUsage(json);
