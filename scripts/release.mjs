@@ -95,7 +95,7 @@ async function buildAndTag(version, notesArg) {
 
   // 5. Commit, push e tag.
   git("add", "--", ...VERSION_FILES);
-  if (git("diff", "--cached", "--name-only")) git("commit", "-m", `Versione ${version}`);
+  if (git("diff", "--cached", "--name-only")) git("commit", "-m", `Version ${version}`);
   run("git", ["push", "origin", "main"], { inherit: true });
   if (!git("tag", "-l", tag)) git("tag", tag);
   run("git", ["push", "origin", tag], { inherit: true });
