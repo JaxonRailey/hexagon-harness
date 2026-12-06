@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import type { ToolSpec } from "./llm";
 
 /**
@@ -57,7 +58,7 @@ export function cleanOutput(text: string): string {
 export function clip(text: string, max: number): string {
   if (text.length <= max) return text;
   const head = Math.floor(max / 4);
-  return `${text.slice(0, head)}\n[… ${text.length - max} caratteri omessi: se servono, ripeti filtrando l'output]\n${text.slice(head - max)}`;
+  return `${text.slice(0, head)}\n${pick(`[… ${text.length - max} caratteri omessi: se servono, ripeti filtrando l'output]`, `[… ${text.length - max} characters omitted: if needed, repeat filtering the output]`)}\n${text.slice(head - max)}`;
 }
 
 /** Risultato lungo conservato per il turno, da leggere a pezzi con read_result. */
@@ -71,15 +72,15 @@ export class ResultStore {
     if (text.length <= max) return text;
     const id = this.next++;
     this.items.set(id, text);
-    return `${text.slice(0, max)}\n\n[… ${max} di ${text.length} caratteri. Per il resto: read_result con id ${id} e query (testo da cercare) oppure offset ${max}]`;
+    return pick(`${text.slice(0, max)}\n\n[… ${max} di ${text.length} caratteri. Per il resto: read_result con id ${id} e query (testo da cercare) oppure offset ${max}]`, `${text.slice(0, max)}\n\n[… ${max} of ${text.length} characters. For the rest: read_result with id ${id} and query (text to search) or offset ${max}]`);
   }
 
   read(id: number, query: string, offset: number, max: number): string {
     const text = this.items.get(id);
-    if (text === undefined) throw new Error("Risultato non più disponibile: ripeti la chiamata che l'ha prodotto.");
+    if (text === undefined) throw new Error(pick("Risultato non più disponibile: ripeti la chiamata che l'ha prodotto.", "Result no longer available: repeat the call that produced it."));
     if (!query) {
       const end = Math.min(text.length, offset + max);
-      return text.slice(offset, end) + (end < text.length ? `\n\n[… fino a ${end} di ${text.length}: continua con offset ${end}]` : "");
+      return text.slice(offset, end) + (end < text.length ? pick(`\n\n[… fino a ${end} di ${text.length}: continua con offset ${end}]`, `\n\n[… up to ${end} of ${text.length}: continue with offset ${end}]`) : "");
     }
     const lower = text.toLowerCase();
     const q = query.toLowerCase();
@@ -93,8 +94,8 @@ export class ResultStore {
       parts.push(`[${from}] ${text.slice(from, last)}`);
       size += last - from;
     }
-    if (!parts.length) return "Nessun risultato.";
-    return parts.join("\n…\n") + (at !== -1 ? "\n\n[… altre corrispondenze: usa una query più precisa]" : "");
+    if (!parts.length) return pick("Nessun risultato.", "No results.");
+    return parts.join("\n…\n") + (at !== -1 ? pick("\n\n[… altre corrispondenze: usa una query più precisa]", "\n\n[… more matches: use a more precise query]") : "");
   }
 }
 

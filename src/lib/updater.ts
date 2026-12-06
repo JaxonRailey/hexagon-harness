@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import { verifyAsync } from "@noble/ed25519";
 import publicKeyFile from "../../update-key.pub?raw";
 import { backend } from "./backend";
@@ -57,7 +58,7 @@ export function parseManifest(raw: unknown): UpdateManifest {
   const str = (k: string) => (typeof m?.[k] === "string" ? (m[k] as string) : "");
   const out = { version: str("version"), notes: str("notes"), url: str("url"), sha256: str("sha256").toLowerCase(), signature: str("signature") };
   if (!/^\d+\.\d+\.\d+/.test(out.version) || !/^https?:\/\//.test(out.url) || !/^[0-9a-f]{64}$/.test(out.sha256) || !out.signature) {
-    throw new UpdateError("Il file degli aggiornamenti non è valido.");
+    throw new UpdateError(pick("Il file degli aggiornamenti non è valido.", "The updates file is not valid."));
   }
   return out;
 }
@@ -87,22 +88,22 @@ export async function checkUpdate(current: string, opts: { url?: string; publicK
   try {
     // Il parametro evita copie vecchie nella cache.
     const res = await (await backend()).fetch(`${opts.url ?? MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) throw new UpdateError(`Controllo degli aggiornamenti non riuscito (errore ${res.status}).`);
+    if (!res.ok) throw new UpdateError(pick(`Controllo degli aggiornamenti non riuscito (errore ${res.status}).`, `Update check failed (error ${res.status}).`));
     const manifest = parseManifest(await res.json());
     if (compareVersions(manifest.version, current) <= 0) return null;
-    if (!(await verifyManifest(manifest, key))) throw new UpdateError("Aggiornamento non valido: la firma non corrisponde.");
+    if (!(await verifyManifest(manifest, key))) throw new UpdateError(pick("Aggiornamento non valido: la firma non corrisponde.", "Invalid update: the signature does not match."));
     return manifest;
   } catch (e) {
     if (opts.quiet) return null;
     if (e instanceof UpdateError) throw e;
-    throw new UpdateError(`Controllo degli aggiornamenti non riuscito: ${e instanceof Error ? e.message : String(e)}`);
+    throw new UpdateError(pick(`Controllo degli aggiornamenti non riuscito: ${e instanceof Error ? e.message : String(e)}`, `Update check failed: ${e instanceof Error ? e.message : String(e)}`));
   }
 }
 
 /** Scarica l'installer e lo restituisce solo se l'hash è quello firmato. */
 export async function downloadVerified(m: UpdateManifest, onProgress?: (ratio: number) => void): Promise<Uint8Array> {
   const res = await (await backend()).fetch(m.url);
-  if (!res.ok || !res.body) throw new UpdateError(`Download dell'aggiornamento non riuscito (errore ${res.status}).`);
+  if (!res.ok || !res.body) throw new UpdateError(pick(`Download dell'aggiornamento non riuscito (errore ${res.status}).`, `Update download failed (error ${res.status}).`));
   const total = Number(res.headers.get("content-length")) || 0;
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -120,7 +121,7 @@ export async function downloadVerified(m: UpdateManifest, onProgress?: (ratio: n
     data.set(c, at);
     at += c.length;
   }
-  if ((await sha256Hex(data)) !== m.sha256) throw new UpdateError("Aggiornamento non valido: il file scaricato non corrisponde.");
+  if ((await sha256Hex(data)) !== m.sha256) throw new UpdateError(pick("Aggiornamento non valido: il file scaricato non corrisponde.", "Invalid update: the downloaded file does not match."));
   onProgress?.(1);
   return data;
 }

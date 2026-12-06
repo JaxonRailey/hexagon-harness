@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import type { ImageRef } from "../types";
 import { backend } from "./backend";
 import { toBase64 } from "./bytes";
@@ -25,7 +26,7 @@ export interface PendingImage {
 /** Prepara un'immagine incollata, trascinata o scelta: le immagini troppo grandi diventano JPEG ridotti. */
 export async function prepareImage(blob: Blob, name: string): Promise<PendingImage> {
   const mime = blob.type || imageMime(name) || "";
-  if (!Object.values(MIME).includes(mime)) throw new Error(`Formato non supportato: ${name}`);
+  if (!Object.values(MIME).includes(mime)) throw new Error(pick(`Formato non supportato: ${name}`, `Unsupported format: ${name}`));
   let bytes = new Uint8Array(await blob.arrayBuffer());
   let type = mime;
   const bitmap = await createImageBitmap(blob).catch(() => null);

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 fn outside(rel: &str) -> String {
-    format!("Percorso fuori dalla cartella consentita: {rel}")
+    crate::lang::pick(format!("Percorso fuori dalla cartella consentita: {rel}"), format!("Path outside the allowed folder: {rel}"))
 }
 
 /// Risolve `rel` dentro `root` e rifiuta tutto ciò che esce dalla cartella:
@@ -11,14 +11,14 @@ fn outside(rel: &str) -> String {
 pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let root = root
         .canonicalize()
-        .map_err(|e| format!("Cartella non valida ({}): {e}", root.display()))?;
+        .map_err(|e| crate::lang::pick(format!("Cartella non valida ({}): {e}", root.display()), format!("Invalid folder ({}): {e}", root.display())))?;
 
     let mut clean = PathBuf::new();
     for comp in Path::new(rel.trim()).components() {
         match comp {
             Component::Normal(part) => {
                 if part.to_string_lossy().contains(':') {
-                    return Err(format!("Percorso non consentito: {rel}"));
+                    return Err(crate::lang::pick(format!("Percorso non consentito: {rel}"), format!("Path not allowed: {rel}")));
                 }
                 clean.push(part);
             }
@@ -29,7 +29,7 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
                 }
             }
             Component::RootDir | Component::Prefix(_) => {
-                return Err(format!("Usa un percorso relativo alla cartella: {rel}"));
+                return Err(crate::lang::pick(format!("Usa un percorso relativo alla cartella: {rel}"), format!("Use a path relative to the folder: {rel}")));
             }
         }
     }

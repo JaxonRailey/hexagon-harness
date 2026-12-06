@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { t, pick } from "../i18n";
 import type { ModelParams } from "../types";
 
 export type ParamKey = keyof ModelParams;
@@ -63,7 +63,7 @@ export function cleanParams(raw: unknown, where = "modelParams"): { params: Mode
   const params: ModelParams = {};
   const errors: string[] = [];
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return { params, errors: [`«${where}» deve essere un oggetto.`] };
+    return { params, errors: [pick(`«${where}» deve essere un oggetto.`, `"${where}" must be an object.`)] };
   }
   const obj = raw as Record<string, unknown>;
   for (const p of PARAMS) {

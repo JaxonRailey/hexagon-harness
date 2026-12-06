@@ -78,7 +78,7 @@ pub enum Cli {
     Telegram { source: Source, ask: bool, timeout: u32 },
 }
 
-pub const USAGE: &str = "Uso:
+const USAGE_IT: &str = "Uso:
   hexagon run \"<testo>\" [opzioni]
   hexagon run --prompt-file <percorso> [opzioni]
   hexagon run --stdin [opzioni]
@@ -101,16 +101,43 @@ Codici di uscita: 0 completato (o approvato), 1 errore, 2 uso scorretto,
 3 limite di passaggi raggiunto, 4 serviva una conferma, 5 rifiutato,
 6 nessuna risposta entro il timeout, 130 interrotto.";
 
+const USAGE_EN: &str = "Usage:
+  hexagon run \"<text>\" [options]
+  hexagon run --prompt-file <path> [options]
+  hexagon run --stdin [options]
+  hexagon telegram \"<text>\" [--ask] [--timeout <seconds>]
+  hexagon telegram --stdin [--ask] [--timeout <seconds>]
+
+run: runs a task in the current folder and exits.
+  -y, --yes            automatically approves writes and commands (not destructive ones)
+                       (without it, anything that asks for confirmation ends with an error)
+  --max-turns <n>      maximum model steps (default 100, maximum 1000)
+
+telegram: writes to the Telegram chat paired in Hexagon.
+  --ask                adds the Approve and Reject buttons and waits for the reply
+  --timeout <seconds>  maximum wait for the reply (default 600, maximum 86400)
+
+  -h, --help           shows this help
+  --version            shows the version
+
+Exit codes: 0 completed (or approved), 1 error, 2 incorrect usage,
+3 step limit reached, 4 a confirmation was needed, 5 rejected,
+6 no reply within the timeout, 130 interrupted.";
+
+pub fn usage() -> &'static str {
+    if crate::lang::italian() { USAGE_IT } else { USAGE_EN }
+}
+
 /// Interpreta gli argomenti di hexagon (senza il nome del programma).
 pub fn parse_args(args: &[String]) -> Result<Cli, String> {
     let mut it = args.iter().map(String::as_str);
     let telegram = match it.next() {
-        None => return Err("manca il comando: usa «hexagon run» o «hexagon telegram».".into()),
+        None => return Err(crate::lang::tr("manca il comando: usa «hexagon run» o «hexagon telegram».", "missing command: use \"hexagon run\" or \"hexagon telegram\".")),
         Some("-h" | "--help" | "help") => return Ok(Cli::Help),
         Some("--version" | "-V") => return Ok(Cli::Version),
         Some("run") => false,
         Some("telegram") => true,
-        Some(other) => return Err(format!("comando sconosciuto «{other}»: usa «hexagon run» o «hexagon telegram».")),
+        Some(other) => return Err(crate::lang::pick(format!("comando sconosciuto «{other}»: usa «hexagon run» o «hexagon telegram»."), format!("unknown command \"{other}\": use \"hexagon run\" or \"hexagon telegram\"."))),
     };
     let mut text: Option<String> = None;
     let mut file: Option<String> = None;
@@ -120,11 +147,11 @@ pub fn parse_args(args: &[String]) -> Result<Cli, String> {
     let mut ask = false;
     let mut timeout: Option<u32> = None;
     let mut only_text = false;
-    let what = if telegram { "il testo" } else { "il prompt" };
+    let what = if telegram { crate::lang::tr("il testo", "the text") } else { crate::lang::tr("il prompt", "the prompt") };
     while let Some(arg) = it.next() {
         if only_text || !arg.starts_with('-') || arg == "-" {
             if text.is_some() {
-                return Err(format!("{what} va passato come un solo argomento: mettilo tra virgolette."));
+                return Err(crate::lang::pick(format!("{what} va passato come un solo argomento: mettilo tra virgolette."), format!("{what} must be passed as a single argument: put it in quotes.")));
             }
             text = Some(arg.to_string());
             continue;
@@ -134,7 +161,7 @@ pub fn parse_args(args: &[String]) -> Result<Cli, String> {
             _ => (arg, None),
         };
         let mut value = |name: &str| -> Result<String, String> {
-            inline.clone().or_else(|| it.next().map(str::to_string)).ok_or_else(|| format!("{name} richiede un valore."))
+            inline.clone().or_else(|| it.next().map(str::to_string)).ok_or_else(|| crate::lang::pick(format!("{name} richiede un valore."), format!("{name} requires a value.")))
         };
         match flag {
             "--" => only_text = true,
@@ -144,41 +171,41 @@ pub fn parse_args(args: &[String]) -> Result<Cli, String> {
             "--ask" if telegram => ask = true,
             "--timeout" if telegram => {
                 let v = value("--timeout")?;
-                let n: u32 = v.trim().parse().map_err(|_| format!("--timeout deve essere un numero intero di secondi, non «{v}»."))?;
+                let n: u32 = v.trim().parse().map_err(|_| crate::lang::pick(format!("--timeout deve essere un numero intero di secondi, non «{v}»."), format!("--timeout must be an integer number of seconds, not \"{v}\".")))?;
                 if n == 0 || n > MAX_ASK_TIMEOUT {
-                    return Err(format!("--timeout deve essere fra 1 e {MAX_ASK_TIMEOUT} secondi."));
+                    return Err(crate::lang::pick(format!("--timeout deve essere fra 1 e {MAX_ASK_TIMEOUT} secondi."), format!("--timeout must be between 1 and {MAX_ASK_TIMEOUT} seconds.")));
                 }
                 timeout = Some(n);
             }
             "--prompt-file" if !telegram => {
                 if file.is_some() {
-                    return Err("--prompt-file indicato più volte.".into());
+                    return Err(crate::lang::tr("--prompt-file indicato più volte.", "--prompt-file given more than once."));
                 }
                 let v = value("--prompt-file")?;
                 if v.trim().is_empty() {
-                    return Err("--prompt-file richiede un percorso.".into());
+                    return Err(crate::lang::tr("--prompt-file richiede un percorso.", "--prompt-file requires a path."));
                 }
                 file = Some(v);
             }
             "--max-turns" if !telegram => {
                 let v = value("--max-turns")?;
-                let n: u32 = v.trim().parse().map_err(|_| format!("--max-turns deve essere un numero intero, non «{v}»."))?;
+                let n: u32 = v.trim().parse().map_err(|_| crate::lang::pick(format!("--max-turns deve essere un numero intero, non «{v}»."), format!("--max-turns must be an integer, not \"{v}\".")))?;
                 if n == 0 || n > MAX_TURNS_LIMIT {
-                    return Err(format!("--max-turns deve essere fra 1 e {MAX_TURNS_LIMIT}."));
+                    return Err(crate::lang::pick(format!("--max-turns deve essere fra 1 e {MAX_TURNS_LIMIT}."), format!("--max-turns must be between 1 and {MAX_TURNS_LIMIT}.")));
                 }
                 max_turns = Some(n);
             }
-            _ => return Err(format!("opzione sconosciuta «{arg}».")),
+            _ => return Err(crate::lang::pick(format!("opzione sconosciuta «{arg}»."), format!("unknown option \"{arg}\"."))),
         }
     }
     let source = match (text, file, stdin) {
         (Some(t), None, false) => Source::Text(t),
         (None, Some(f), false) => Source::File(f),
         (None, None, true) => Source::Stdin,
-        (None, None, false) if telegram => return Err("manca il testo: passalo come argomento o con --stdin.".into()),
-        (None, None, false) => return Err("manca il prompt: passalo come testo, con --prompt-file o con --stdin.".into()),
-        _ if telegram => return Err("indica il testo in un solo modo: argomento oppure --stdin.".into()),
-        _ => return Err("indica il prompt in un solo modo: testo, --prompt-file oppure --stdin.".into()),
+        (None, None, false) if telegram => return Err(crate::lang::tr("manca il testo: passalo come argomento o con --stdin.", "missing text: pass it as an argument or with --stdin.")),
+        (None, None, false) => return Err(crate::lang::tr("manca il prompt: passalo come testo, con --prompt-file o con --stdin.", "missing prompt: pass it as text, with --prompt-file or with --stdin.")),
+        _ if telegram => return Err(crate::lang::tr("indica il testo in un solo modo: argomento oppure --stdin.", "give the text in one way only: argument or --stdin.")),
+        _ => return Err(crate::lang::tr("indica il prompt in un solo modo: testo, --prompt-file oppure --stdin.", "give the prompt in one way only: text, --prompt-file or --stdin.")),
     };
     if telegram {
         if timeout.is_some() && !ask {
@@ -216,17 +243,17 @@ fn read_prompt(source: &Source, cwd: &Path) -> Result<String, String> {
         Source::Text(t) => t.clone(),
         Source::File(f) => {
             let path = cwd.join(f);
-            let bytes = std::fs::read(&path).map_err(|e| format!("impossibile leggere il file del prompt «{f}»: {e}"))?;
+            let bytes = std::fs::read(&path).map_err(|e| crate::lang::pick(format!("impossibile leggere il file del prompt «{f}»: {e}"), format!("cannot read the prompt file \"{f}\": {e}")))?;
             decode_prompt(&bytes)
         }
         Source::Stdin => {
             let mut bytes = Vec::new();
-            std::io::stdin().read_to_end(&mut bytes).map_err(|e| format!("impossibile leggere il prompt da stdin: {e}"))?;
+            std::io::stdin().read_to_end(&mut bytes).map_err(|e| crate::lang::pick(format!("impossibile leggere il prompt da stdin: {e}"), format!("cannot read the prompt from stdin: {e}")))?;
             decode_prompt(&bytes)
         }
     };
     if text.trim().is_empty() {
-        return Err("il testo è vuoto.".into());
+        return Err(crate::lang::tr("il testo è vuoto.", "the text is empty."));
     }
     Ok(text)
 }
@@ -252,7 +279,7 @@ pub fn cli_main() -> i32 {
     }
     let (kind, source, yes, max_turns, ask, timeout) = match parse_args(&args) {
         Ok(Cli::Help) => {
-            println!("{USAGE}");
+            println!("{}", usage());
             return 0;
         }
         Ok(Cli::Version) => {
@@ -262,14 +289,14 @@ pub fn cli_main() -> i32 {
         Ok(Cli::Run { source, yes, max_turns }) => (Kind::Run, source, yes, max_turns, false, 0),
         Ok(Cli::Telegram { source, ask, timeout }) => (Kind::Telegram, source, false, 0, ask, timeout),
         Err(e) => {
-            eprintln!("hexagon: {e}\n\n{USAGE}");
+            eprintln!("hexagon: {e}\n\n{}", usage());
             return EXIT_USAGE;
         }
     };
     let cwd = match std::env::current_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("hexagon: cartella corrente non disponibile: {e}");
+            eprintln!("{}", crate::lang::pick(format!("hexagon: cartella corrente non disponibile: {e}"), format!("hexagon: current folder not available: {e}")));
             return EXIT_ERROR;
         }
     };
@@ -362,7 +389,7 @@ fn app_exe() -> Result<PathBuf, String> {
     if exe.is_file() {
         Ok(exe)
     } else {
-        Err(format!("non trovo {} accanto a hexagon: reinstalla Hexagon.", exe.display()))
+        Err(crate::lang::pick(format!("non trovo {} accanto a hexagon: reinstalla Hexagon.", exe.display()), format!("cannot find {} next to hexagon: reinstall Hexagon.", exe.display())))
     }
 }
 
@@ -386,12 +413,12 @@ fn supervise(job: &Job) -> Result<i32, String> {
         // Gruppo di processi proprio: il Ctrl+C del terminale arriva solo a hexagon.
         cmd.process_group(0);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("impossibile avviare Hexagon: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| crate::lang::pick(format!("impossibile avviare Hexagon: {e}"), format!("cannot start Hexagon: {e}")))?;
 
     let mut stdin = child.stdin.take();
     let line = serde_json::to_string(job).map_err(|e| e.to_string())?;
     if let Some(input) = stdin.as_mut() {
-        input.write_all(format!("{line}\n").as_bytes()).and_then(|_| input.flush()).map_err(|e| format!("impossibile passare il compito a Hexagon: {e}"))?;
+        input.write_all(format!("{line}\n").as_bytes()).and_then(|_| input.flush()).map_err(|e| crate::lang::pick(format!("impossibile passare il compito a Hexagon: {e}"), format!("cannot pass the task to Hexagon: {e}")))?;
     }
     let out = child.stdout.take().map(|s| relay(s, false));
     let err = child.stderr.take().map(|s| relay(s, true));
@@ -540,8 +567,8 @@ pub fn job_from_args() -> Option<Result<Job, String>> {
     let mut line = String::new();
     let job = match reader.read_line(&mut line) {
         Ok(0) => Err("nessun compito ricevuto su stdin.".to_string()),
-        Ok(_) => serde_json::from_str::<Job>(&line).map_err(|e| format!("compito non valido: {e}")),
-        Err(e) => Err(format!("impossibile leggere il compito: {e}")),
+        Ok(_) => serde_json::from_str::<Job>(&line).map_err(|e| crate::lang::pick(format!("compito non valido: {e}"), format!("invalid task: {e}"))),
+        Err(e) => Err(crate::lang::pick(format!("impossibile leggere il compito: {e}"), format!("cannot read the task: {e}"))),
     };
     let _ = INPUT.set(Mutex::new(Some(reader)));
     Some(job)
@@ -690,13 +717,13 @@ pub fn watch(app: AppHandle) {
             let mut sink = Vec::new();
             let _ = reader.read_to_end(&mut sink);
         }
-        let _ = writeln!(std::io::stderr(), "hexagon: interrotto.");
+        let _ = writeln!(std::io::stderr(), "{}", crate::lang::tr("hexagon: interrotto.", "hexagon: interrupted."));
         shutdown(&handle, EXIT_INTERRUPTED);
     });
     std::thread::spawn(move || {
         std::thread::sleep(START_TIMEOUT);
         if !app.state::<HeadlessState>().active() {
-            let _ = writeln!(std::io::stderr(), "hexagon: l'interfaccia di Hexagon non è partita entro {} s (WebView2 disponibile?).", START_TIMEOUT.as_secs());
+            let _ = writeln!(std::io::stderr(), "{}", crate::lang::pick(format!("hexagon: l'interfaccia di Hexagon non è partita entro {} s (WebView2 disponibile?).", START_TIMEOUT.as_secs()), format!("hexagon: the Hexagon interface did not start within {} s (is WebView2 available?).", START_TIMEOUT.as_secs())));
             shutdown(&app, EXIT_ERROR);
         }
     });

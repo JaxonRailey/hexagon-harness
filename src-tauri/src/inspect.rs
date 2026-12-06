@@ -74,7 +74,7 @@ pub async fn page_inspect(app: AppHandle, url: String, wait_ms: u64, screenshot:
     let rx = live::expect_report(&token);
     let script = COLLECTOR.replace("__TOKEN__", &token).replace("__WAIT__", &wait.to_string());
     let label = format!("inspector-{}", &token[..12]);
-    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url.parse().map_err(|e| format!("URL non valido: {e}"))?))
+    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url.parse().map_err(|e| crate::lang::pick(format!("URL non valido: {e}"), format!("Invalid URL: {e}")))?))
         .title("Hexagon – ispezione pagina")
         .initialization_script(&script)
         .inner_size(1280.0, 800.0)
@@ -86,7 +86,7 @@ pub async fn page_inspect(app: AppHandle, url: String, wait_ms: u64, screenshot:
         .skip_taskbar(true)
         .decorations(false)
         .build()
-        .map_err(|e| format!("Impossibile aprire la pagina: {e}"))?;
+        .map_err(|e| crate::lang::pick(format!("Impossibile aprire la pagina: {e}"), format!("Cannot open the page: {e}")))?;
 
     let report = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_millis(wait + 20_000)).ok())
         .await
@@ -110,7 +110,7 @@ async fn capture(window: &tauri::WebviewWindow) -> (Option<String>, Option<Strin
     match tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(15))).await {
         Ok(Ok(Ok(png))) => (Some(base64(&png)), None),
         Ok(Ok(Err(e))) => (None, Some(e)),
-        _ => (None, Some("Screenshot non riuscito (tempo scaduto)".into())),
+        _ => (None, Some(crate::lang::tr("Screenshot non riuscito (tempo scaduto)", "Screenshot failed (timed out)"))),
     }
 }
 
@@ -133,7 +133,7 @@ fn capture_png(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICore
             }),
             Box::new(|result| result),
         )
-        .map_err(|e| format!("Screenshot non riuscito: {e:?}"))?;
+        .map_err(|e| crate::lang::pick(format!("Screenshot non riuscito: {e:?}"), format!("Screenshot failed: {e:?}")))?;
 
         let mut stat = STATSTG::default();
         stream.Stat(&mut stat, STATFLAG_NONAME).map_err(|e| e.to_string())?;
@@ -148,7 +148,7 @@ fn capture_png(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICore
 
 #[cfg(not(windows))]
 async fn capture(_window: &tauri::WebviewWindow) -> (Option<String>, Option<String>) {
-    (None, Some("Lo screenshot della pagina per ora è disponibile solo su Windows".into()))
+    (None, Some(crate::lang::tr("Lo screenshot della pagina per ora è disponibile solo su Windows", "The page screenshot is only available on Windows for now")))
 }
 
 /// Base64 standard, senza dipendenze.

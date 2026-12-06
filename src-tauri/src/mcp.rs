@@ -84,7 +84,7 @@ pub async fn mcp_start(
         cmd.current_dir(dir);
     }
 
-    let mut server = Server::spawn(cmd).map_err(|e| format!("Impossibile avviare «{command}»: {e}"))?;
+    let mut server = Server::spawn(cmd).map_err(|e| crate::lang::pick(format!("Impossibile avviare «{command}»: {e}"), format!("Cannot start \"{command}\": {e}")))?;
     let stdout = server.child.stdout.take().ok_or("stdout non disponibile")?;
     let stderr = server.child.stderr.take().ok_or("stderr non disponibile")?;
 
@@ -125,7 +125,7 @@ pub async fn mcp_send(state: State<'_, McpState>, id: String, message: String) -
         .stdin
         .write_all(format!("{message}\n").as_bytes())
         .and_then(|_| server.stdin.flush())
-        .map_err(|e| format!("Scrittura verso il server MCP fallita: {e}"))
+        .map_err(|e| crate::lang::pick(format!("Scrittura verso il server MCP fallita: {e}"), format!("Writing to the MCP server failed: {e}")))
 }
 
 #[tauri::command]

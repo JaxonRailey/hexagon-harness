@@ -38,12 +38,7 @@ export const EXIT = { ok: 0, error: 1, usage: 2, limit: 3, needsHuman: 4 } as co
 /** Attese prima dei tre tentativi successivi a un errore temporaneo (rete, 429, 5xx). */
 export const RETRY_DELAYS = [2_000, 5_000, 10_000];
 
-const HEADLESS_PROMPT =
-  "## Modalità non interattiva\n" +
-  "Lavori senza un utente collegato (riga di comando): nessuno può rispondere a domande. Non fare domande e non aspettare conferme: " +
-  "decidi in modo ragionevole, porta a termine il compito e verificalo (per esempio con i test del progetto). " +
-  "Non lasciare processi in background: terminano quando finisci. " +
-  "Quando hai finito, rispondi con un breve resoconto: è l'output finale.";
+const HEADLESS_PROMPT = t.prompt.headless;
 
 export interface HeadlessIo {
   out(text: string): void;

@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import type { AgentsFile, FsEntry, McpServerConfig, SearchHit } from "../types";
 import { fromBase64, toBase64 } from "./bytes";
 
@@ -154,14 +155,14 @@ function browserBackend(): Backend {
   const DATA = "harness-data:";
   const mem = new Map<string, string>();
   const demoRoot = "C:\\Demo\\progetto";
-  mem.set(`${demoRoot}::README.md`, "# Progetto demo\n\nCartella di prova per l'anteprima nel browser.\n");
+  mem.set(`${demoRoot}::README.md`, pick("# Progetto demo\n\nCartella di prova per l'anteprima nel browser.\n", "# Demo project\n\nTest folder for the browser preview.\n"));
   mem.set(`${demoRoot}::AGENTS.md`, "Rispondi sempre in italiano e in modo conciso.\n");
   mem.set(`${demoRoot}::src/index.js`, "console.log('ciao');\n");
 
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "").replace(/\/+$/, "");
   const checkRel = (p: string) => {
     if (/^([a-z]:|\/)/i.test(p) || norm(p).split("/").includes("..")) {
-      throw "Percorso fuori dalla cartella consentita: " + p;
+      throw pick("Percorso fuori dalla cartella consentita: ", "Path outside the allowed folder: ") + p;
     }
     return norm(p);
   };
@@ -217,7 +218,7 @@ function browserBackend(): Backend {
       set(null, checkRel(path), path.startsWith("images/") ? BYTES + toBase64(data) : `[${data.length} byte]`),
     async readBytes(root, path) {
       const v = get(root, checkRel(path));
-      if (v === null || !v.startsWith(BYTES)) throw new Error(`File non trovato: ${path}`);
+      if (v === null || !v.startsWith(BYTES)) throw new Error(pick(`File non trovato: ${path}`, `File not found: ${path}`));
       return fromBase64(v.slice(BYTES.length));
     },
     async remove(root, path) {
@@ -240,7 +241,7 @@ function browserBackend(): Backend {
     },
     async installSkill() {
       const name = "esempio-skill";
-      set(null, `skills/${name}/SKILL.md`, "---\nname: esempio-skill\ndescription: Skill di esempio per l'anteprima nel browser.\n---\n\nQuando viene usata, rispondi con un elenco puntato.\n");
+      set(null, `skills/${name}/SKILL.md`, pick("---\nname: esempio-skill\ndescription: Skill di esempio per l'anteprima nel browser.\n---\n\nQuando viene usata, rispondi con un elenco puntato.\n", "---\nname: example-skill\ndescription: Example skill for the browser preview.\n---\n\nWhen it is used, reply with a bulleted list.\n"));
       return name;
     },
     pickFolder: async () => demoRoot,

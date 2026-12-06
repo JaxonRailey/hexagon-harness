@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import type { AppConfig, Assistant, Chat, ConfirmRequest, ScheduledTask, Skill } from "../types";
 import { backend } from "./backend";
 import { resolveModel, type ModelOption } from "./providers";
@@ -137,7 +138,7 @@ export async function runTask(task: ScheduledTask, deps: RunDeps): Promise<Chat>
   };
   const ref = task.model || deps.config.defaultModel || deps.models[0]?.ref || "";
   const target = resolveModel(ref, deps.config, deps.models);
-  if (!target) throw new Error("Nessun modello disponibile per l'attività.");
+  if (!target) throw new Error(pick("Nessun modello disponibile per l'attività.", "No model available for the task."));
 
   const final = await sendMessage({
     chat,

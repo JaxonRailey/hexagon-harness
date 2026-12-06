@@ -1,3 +1,4 @@
+import { pick } from "../../i18n";
 import { backend } from "../backend";
 
 let base: Promise<string> | undefined;
@@ -80,12 +81,12 @@ export class TelegramApi {
     } catch (e) {
       if (signal?.aborted) throw e;
       const text = e instanceof Error ? e.message : String(e);
-      throw new TelegramError(`Telegram non raggiungibile: ${hideToken(text, this.token)}`);
+      throw new TelegramError(pick(`Telegram non raggiungibile: ${hideToken(text, this.token)}`, `Telegram unreachable: ${hideToken(text, this.token)}`));
     }
     const data = (await res.json().catch(() => null)) as { ok: boolean; result?: T; description?: string } | null;
     if (!data?.ok) {
-      if (res.status === 401 || res.status === 404) throw new TelegramError("Token del bot non valido.", res.status);
-      throw new TelegramError(`Telegram: ${hideToken(data?.description ?? `errore ${res.status}`, this.token)}`, res.status);
+      if (res.status === 401 || res.status === 404) throw new TelegramError(pick("Token del bot non valido.", "Invalid bot token."), res.status);
+      throw new TelegramError(`Telegram: ${hideToken(data?.description ?? pick(`errore ${res.status}`, `error ${res.status}`), this.token)}`, res.status);
     }
     return data.result as T;
   }

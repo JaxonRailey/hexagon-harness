@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import { backend } from "./backend";
 import { cleanOutput, clip } from "./saving";
 import { newId } from "./storage";
@@ -29,11 +30,11 @@ export function timeoutSeconds(value: unknown): number {
 /** Testo per il modello: codice di uscita ed eventuale interruzione, poi l'output. */
 export function formatResult(r: CommandResult, seconds: number): string {
   const head = r.timedOut
-    ? `Comando interrotto dopo ${seconds} s (timeout).`
+    ? pick(`Comando interrotto dopo ${seconds} s (timeout).`, `Command interrupted after ${seconds} s (timeout).`)
     : r.aborted
-      ? "Comando interrotto dall'utente."
-      : `Codice di uscita: ${r.code ?? "sconosciuto"}`;
-  return `${head}\n\n${clip(cleanOutput(r.output), MAX_OUTPUT) || "(nessun output)"}`;
+      ? pick("Comando interrotto dall'utente.", "Command interrupted by the user.")
+      : pick(`Codice di uscita: ${r.code ?? "sconosciuto"}`, `Exit code: ${r.code ?? "unknown"}`);
+  return `${head}\n\n${clip(cleanOutput(r.output), MAX_OUTPUT) || pick("(nessun output)", "(no output)")}`;
 }
 
 /** Esegue un comando, passa l'output man mano e lo termina al timeout o all'interruzione. */

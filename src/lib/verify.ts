@@ -1,3 +1,4 @@
+import { pick } from "../i18n";
 import { backend } from "./backend";
 
 /**
@@ -78,10 +79,10 @@ export class Unverified {
 
 export function nudgeText(checks: string[]): string {
   return (
-    "[Hexagon] Hai cambiato codice senza verificarlo dopo l'ultima modifica. " +
-    `Controlli del progetto: ${checks.map((c) => `\`${c}\``).join(", ")}. ` +
-    "Lancia quelli pertinenti e correggi gli errori dovuti alle tue modifiche, senza indebolire i test. " +
-    "Se l'utente non vuole che li lanci, o non riguardano ciò che hai cambiato, dillo. " +
-    "Poi riscrivi la risposta finale completa, con l'esito reale delle verifiche."
+    pick("[Hexagon] Hai cambiato codice senza verificarlo dopo l'ultima modifica. ", "[Hexagon] You changed code without verifying it after the last change. ") +
+    pick(`Controlli del progetto: ${checks.map((c) => `\`${c}\``).join(", ")}. `, `Project checks: ${checks.map((c) => `\`${c}\``).join(", ")}. `) +
+    pick("Lancia quelli pertinenti e correggi gli errori dovuti alle tue modifiche, senza indebolire i test. ", "Run the relevant ones and fix the errors caused by your changes, without weakening the tests. ") +
+    pick("Se l'utente non vuole che li lanci, o non riguardano ciò che hai cambiato, dillo. ", "If the user does not want you to run them, or they do not concern what you changed, say so. ") +
+    pick("Poi riscrivi la risposta finale completa, con l'esito reale delle verifiche.", "Then rewrite the complete final reply, with the actual outcome of the checks.")
   );
 }

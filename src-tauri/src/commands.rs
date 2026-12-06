@@ -64,7 +64,7 @@ fn root_of(app: &AppHandle, root: Option<String>) -> Result<PathBuf, String> {
         _ => data_root(app)?,
     };
     dir.canonicalize()
-        .map_err(|e| format!("Cartella non trovata ({}): {e}", dir.display()))
+        .map_err(|e| crate::lang::pick(format!("Cartella non trovata ({}): {e}", dir.display()), format!("Folder not found ({}): {e}", dir.display())))
 }
 
 fn ignored(name: &str) -> bool {
@@ -74,10 +74,10 @@ fn ignored(name: &str) -> bool {
 fn read_text(path: &Path) -> Result<String, String> {
     let meta = fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.len() > MAX_READ {
-        return Err(format!("File troppo grande ({} KB, massimo {} KB)", meta.len() / 1024, MAX_READ / 1024));
+        return Err(crate::lang::pick(format!("File troppo grande ({} KB, massimo {} KB)", meta.len() / 1024, MAX_READ / 1024), format!("File too large ({} KB, maximum {} KB)", meta.len() / 1024, MAX_READ / 1024)));
     }
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let text = String::from_utf8(bytes).map_err(|_| "Il file non è testo (UTF-8)".to_string())?;
+    let text = String::from_utf8(bytes).map_err(|_| crate::lang::tr("Il file non è testo (UTF-8)", "The file is not text (UTF-8)"))?;
     // Il BOM UTF-8 (frequente nei file creati su Windows) non fa parte del contenuto.
     Ok(text.strip_prefix('\u{FEFF}').map(str::to_string).unwrap_or(text))
 }
@@ -160,7 +160,7 @@ pub async fn open_data_dir(app: AppHandle, path: Option<String>) -> Result<(), S
 pub async fn open_config(app: AppHandle) -> Result<(), String> {
     let file = resolve(&data_root(&app)?, "config.json")?;
     if !file.exists() {
-        return Err("config.json non esiste ancora".into());
+        return Err(crate::lang::tr("config.json non esiste ancora", "config.json does not exist yet"));
     }
     open_text_file(&app, &file)
 }
@@ -192,7 +192,7 @@ pub async fn memory_open(app: AppHandle, root: Option<String>, reveal: bool) -> 
         return app.opener().reveal_item_in_dir(target).map_err(|e| e.to_string());
     }
     if !file.exists() {
-        return Err("MEMORY.md non esiste ancora".into());
+        return Err(crate::lang::tr("MEMORY.md non esiste ancora", "MEMORY.md does not exist yet"));
     }
     open_text_file(&app, &file)
 }
@@ -218,7 +218,7 @@ pub async fn fs_read(app: AppHandle, root: Option<String>, path: String) -> Resu
         return Ok(None);
     }
     if file.is_dir() {
-        return Err(format!("«{path}» è una cartella"));
+        return Err(crate::lang::pick(format!("«{path}» è una cartella"), format!("\"{path}\" is a folder")));
     }
     read_text(&file).map(Some)
 }
@@ -231,12 +231,12 @@ const MAX_BYTES: u64 = 20 * 1024 * 1024;
 pub async fn fs_read_bytes(app: AppHandle, root: Option<String>, path: String) -> Result<tauri::ipc::Response, String> {
     let root = root_of(&app, root)?;
     let file = resolve(&root, &path)?;
-    let meta = fs::metadata(&file).map_err(|_| format!("File non trovato: {path}"))?;
+    let meta = fs::metadata(&file).map_err(|_| crate::lang::pick(format!("File non trovato: {path}"), format!("File not found: {path}")))?;
     if meta.is_dir() {
-        return Err(format!("«{path}» è una cartella"));
+        return Err(crate::lang::pick(format!("«{path}» è una cartella"), format!("\"{path}\" is a folder")));
     }
     if meta.len() > MAX_BYTES {
-        return Err(format!("«{path}» è troppo grande ({} MB, massimo 20 MB)", meta.len() / 1024 / 1024));
+        return Err(crate::lang::pick(format!("«{path}» è troppo grande ({} MB, massimo 20 MB)", meta.len() / 1024 / 1024), format!("\"{path}\" is too large ({} MB, maximum 20 MB)", meta.len() / 1024 / 1024)));
     }
     Ok(tauri::ipc::Response::new(fs::read(&file).map_err(|e| e.to_string())?))
 }
@@ -249,7 +249,7 @@ pub async fn fs_write(app: AppHandle, root: Option<String>, path: String, conten
     let root = root_of(&app, root)?;
     let file = resolve(&root, &path)?;
     if file == root || file.is_dir() {
-        return Err(format!("«{path}» è una cartella"));
+        return Err(crate::lang::pick(format!("«{path}» è una cartella"), format!("\"{path}\" is a folder")));
     }
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -275,14 +275,14 @@ fn percent_decode(s: &str) -> Result<String, String> {
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(|e| e.to_string())?;
-            out.push(u8::from_str_radix(hex, 16).map_err(|_| "Percorso non valido".to_string())?);
+            out.push(u8::from_str_radix(hex, 16).map_err(|_| crate::lang::tr("Percorso non valido", "Invalid path"))?);
             i += 3;
         } else {
             out.push(bytes[i]);
             i += 1;
         }
     }
-    String::from_utf8(out).map_err(|_| "Percorso non valido".to_string())
+    String::from_utf8(out).map_err(|_| crate::lang::tr("Percorso non valido", "Invalid path"))
 }
 
 /// Salva un file binario nella cartella dati (usato per i file originali della knowledge).
@@ -290,7 +290,7 @@ fn percent_decode(s: &str) -> Result<String, String> {
 #[tauri::command]
 pub async fn data_write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Contenuto del file non valido".into());
+        return Err(crate::lang::tr("Contenuto del file non valido", "Invalid file content"));
     };
     let encoded = request
         .headers()
@@ -301,7 +301,7 @@ pub async fn data_write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) 
     let root = data_root(&app)?.canonicalize().map_err(|e| e.to_string())?;
     let file = resolve(&root, &path)?;
     if file == root || file.is_dir() {
-        return Err(format!("«{path}» è una cartella"));
+        return Err(crate::lang::pick(format!("«{path}» è una cartella"), format!("\"{path}\" is a folder")));
     }
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -314,7 +314,7 @@ pub async fn fs_delete(app: AppHandle, root: Option<String>, path: String) -> Re
     let root = root_of(&app, root)?;
     let target = resolve(&root, &path)?;
     if target == root {
-        return Err("Non è possibile eliminare la cartella principale".into());
+        return Err(crate::lang::tr("Non è possibile eliminare la cartella principale", "The main folder cannot be deleted"));
     }
     if !target.exists() {
         return Ok(());
@@ -358,7 +358,7 @@ pub async fn fs_search(app: AppHandle, root: Option<String>, query: String, limi
 pub async fn find_agents_md(root: String) -> Result<Vec<AgentsFile>, String> {
     let start = PathBuf::from(&root)
         .canonicalize()
-        .map_err(|e| format!("Cartella non trovata ({root}): {e}"))?;
+        .map_err(|e| crate::lang::pick(format!("Cartella non trovata ({root}): {e}"), format!("Folder not found ({root}): {e}")))?;
     let mut found = Vec::new();
     let mut dir = Some(start.as_path());
     while let Some(d) = dir {
@@ -385,9 +385,9 @@ pub async fn skill_install(app: AppHandle, src: String) -> Result<String, String
 /// La versione già installata si sostituisce solo a copia riuscita. La cartella scelta può stare dentro
 /// `skills/`, anche essere la skill installata: eliminare prima la destinazione cancellerebbe l'originale.
 fn install_skill(src: &Path, skills: &Path) -> Result<String, String> {
-    let src = src.canonicalize().map_err(|e| format!("Cartella non trovata: {e}"))?;
+    let src = src.canonicalize().map_err(|e| crate::lang::pick(format!("Cartella non trovata: {e}"), format!("Folder not found: {e}")))?;
     if !src.join("SKILL.md").is_file() {
-        return Err("La cartella non contiene un file SKILL.md".into());
+        return Err(crate::lang::tr("La cartella non contiene un file SKILL.md", "The folder does not contain a SKILL.md file"));
     }
     let name = src
         .file_name()
@@ -401,7 +401,7 @@ fn install_skill(src: &Path, skills: &Path) -> Result<String, String> {
     }
     // La copia finirebbe dentro ciò che sta copiando, senza mai terminare.
     if skills.starts_with(&src) {
-        return Err("La cartella contiene quella delle skill: scegli solo la cartella della skill.".into());
+        return Err(crate::lang::tr("La cartella contiene quella delle skill: scegli solo la cartella della skill.", "The folder contains the skills folder: choose only the skill's folder."));
     }
     // Fuori da `skills/`, così una copia a metà non compare fra le skill.
     let staging = skills.with_file_name(".skill-install");
@@ -419,7 +419,7 @@ fn install_skill(src: &Path, skills: &Path) -> Result<String, String> {
     if replacing {
         if let Err(e) = fs::rename(&dest, &backup) {
             let _ = fs::remove_dir_all(&staging);
-            return Err(format!("Impossibile sostituire la skill installata: {e}"));
+            return Err(crate::lang::pick(format!("Impossibile sostituire la skill installata: {e}"), format!("Cannot replace the installed skill: {e}")));
         }
     }
     if let Err(e) = fs::rename(&staging, &dest) {
@@ -488,4 +488,10 @@ mod tests {
         assert!(install_skill(&src, &src.join("skills")).is_err());
         assert_eq!(read(&src), "uno");
     }
+}
+
+/// Lingua scelta nell'interfaccia ("it" o "en"): i messaggi di Rust la seguono.
+#[tauri::command]
+pub fn set_lang(lang: String) {
+    crate::lang::set(&lang);
 }
