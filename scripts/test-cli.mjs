@@ -237,7 +237,7 @@ describe("hexagon", () => {
   it("senza --yes, ciò che chiederebbe conferma termina con errore invece di aspettare", async () => {
     const r = await cli(["run", "scrivi un file"], { timeout: 60_000 });
     assert.equal(r.code, 4, r.stderr);
-    assert.match(r.stderr, /serve una conferma per modificare «note.md»/);
+    assert.match(r.stderr, /(serve una conferma per modificare «note.md»|confirmation needed to modify "note.md")/);
     assert.equal(existsSync(join(r.cwd, "note.md")), false);
   });
 
@@ -274,7 +274,7 @@ describe("hexagon", () => {
     const r = await cli(["run", "ciclo infinito", "--yes", "--max-turns", "3"]);
     assert.equal(r.code, 3, r.stderr);
     assert.equal(requests.length - start, 3);
-    assert.match(r.stderr, /limite di 3 passaggi/);
+    assert.match(r.stderr, /(limite di 3 passaggi|limit of 3 steps)/);
   });
 
   it("uso scorretto dei flag: exit 2", async () => {
@@ -461,9 +461,9 @@ describe("hexagon telegram", () => {
     const id = await answer("Pubblico in produzione?", 0);
     const r = await run;
     assert.equal(r.code, 0, r.stderr);
-    assert.equal(r.stdout, "approvato\n");
+    assert.match(r.stdout, /^(approvato|approved)\n$/);
     const msg = (await tg("/phone/log")).find((m) => m.id === id);
-    assert.equal(msg.text, "Pubblico in produzione?\n\n✅ Approvato");
+    assert.match(msg.text, /^Pubblico in produzione\?\n\n✅ (Approvato|Approved)$/);
     assert.deepEqual(msg.buttons, []);
     // hexagon non ha confermato gli aggiornamenti: il messaggio per l'app è ancora da leggere.
     const pending = await tg(`/bot${TG_TOKEN}/getUpdates`, { timeout: 0 });
@@ -475,15 +475,15 @@ describe("hexagon telegram", () => {
     await answer("Cancello il branch?", 1);
     const r = await run;
     assert.equal(r.code, 5, r.stderr);
-    assert.equal(r.stdout, "rifiutato\n");
+    assert.match(r.stdout, /^(rifiutato|rejected)\n$/);
   });
 
   it("--ask senza risposta entro --timeout → 6, richiesta segnata come scaduta", async () => {
     const r = await cli(["telegram", "--ask", "Nessuno risponde?", "--timeout", "2"]);
     assert.equal(r.code, 6, r.stderr);
-    assert.match(r.stderr, /nessuna risposta da Telegram entro 2 s/);
+    assert.match(r.stderr, /(nessuna risposta da Telegram entro 2 s|no reply from Telegram within 2 s)/);
     const msg = await lastBot();
-    assert.match(msg.text, /scaduta/);
+    assert.match(msg.text, /(scaduta|expired)/);
     assert.deepEqual(msg.buttons, []);
   });
 
@@ -516,8 +516,8 @@ describe("hexagon telegram", () => {
       const id = await answer("Approvi dall'app?", 0);
       const r = await run;
       assert.equal(r.code, 0, r.stderr);
-      assert.equal(r.stdout, "approvato\n");
-      assert.equal((await tg("/phone/log")).find((m) => m.id === id).text, "Approvi dall'app?\n\n✅ Approvato");
+      assert.match(r.stdout, /^(approvato|approved)\n$/);
+      assert.match((await tg("/phone/log")).find((m) => m.id === id).text, /^Approvi dall'app\?\n\n✅ (Approvato|Approved)$/);
       // È l'app ad aver letto (e confermato) gli aggiornamenti: il suo offset è andato avanti.
       const state = JSON.parse(readFileSync(join(dataDir, "telegram.json"), "utf8"));
       assert.ok(state.offset > 1);

@@ -70,7 +70,7 @@ function spaceFiles(space?: Space): Attachment[] | undefined {
 
 export function titleFrom(text: string): string {
   const line = plainText(text);
-  return line.length > 60 ? line.slice(0, 57) + "…" : line || "Nuova chat";
+  return line.length > 60 ? line.slice(0, 57) + "…" : line || t.chat.untitled;
 }
 
 export interface SendOptions {

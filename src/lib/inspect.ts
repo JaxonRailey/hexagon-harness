@@ -32,7 +32,7 @@ export function formatPageReport(raw: string | null | undefined, screenshotNote 
   const body = r.text ?? "";
   const text = body.length > MAX_TEXT ? body.slice(0, MAX_TEXT) + pick("\n[… testo troncato]", "\n[… text truncated]") : body;
   return [
-    `Pagina: ${r.url}`,
+    pick(`Pagina: ${r.url}`, `Page: ${r.url}`),
     pick(`Titolo: ${r.title || "(nessuno)"}`, `Title: ${r.title || "(none)"}`),
     pick(`Finestra: ${r.viewport?.[0] ?? "?"}×${r.viewport?.[1] ?? "?"}, altezza della pagina ${r.pageHeight ?? "?"} px`, `Window: ${r.viewport?.[0] ?? "?"}×${r.viewport?.[1] ?? "?"}, page height ${r.pageHeight ?? "?"} px`),
     errors.length ? pick(`Errori della console (${errors.length}):\n${list(errors.map((e) => e.text))}`, `Console errors (${errors.length}):\n${list(errors.map((e) => e.text))}`) : pick("Errori della console: nessuno", "Console errors: none"),

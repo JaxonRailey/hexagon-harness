@@ -6,7 +6,7 @@ const WRITES = new Set(["write_file", "edit_file"]);
 
 /** true se il comando è finito con un codice diverso da 0 o per timeout (non se l'ha fermato o rifiutato l'utente). */
 function commandFailed(output: string): boolean {
-  return /^Codice di uscita: (?!0\b)|^Comando interrotto dopo /.test(output);
+  return /^(?:Codice di uscita|Exit code): (?!0\b)|^(?:Comando interrotto dopo|Command interrupted after) /.test(output);
 }
 
 /**
@@ -24,7 +24,7 @@ export class StallDetector {
     const hit = (n: number) => n > 0 && n % STALL_AT === 0;
 
     // Un file modificato cambia la situazione: rileggere o ripetere un controllo torna sensato.
-    if (WRITES.has(name) && /^File (?:creato|aggiornato): /.test(output)) this.same.clear();
+    if (WRITES.has(name) && /^(?:File creato|File aggiornato|File created|File updated): /.test(output)) this.same.clear();
     const key = `${name}\0${args}\0${output}`;
     const same = (this.same.get(key) ?? 0) + 1;
     this.same.set(key, same);

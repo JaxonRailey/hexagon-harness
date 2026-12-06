@@ -31,8 +31,9 @@ export function langChoice(): LangChoice {
 function resolve(): Lang {
   const choice = langChoice();
   if (choice !== "auto") return choice;
-  // Senza interfaccia (test in Node) si resta sull'italiano, la lingua di riferimento.
-  return typeof window === "undefined" ? "it" : deviceLang();
+  // Senza interfaccia (test in Node) si resta sull'italiano, la lingua di riferimento, salvo HEXAGON_LANG=en.
+  if (typeof window === "undefined") return (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.HEXAGON_LANG === "en" ? "en" : "it";
+  return deviceLang();
 }
 
 export const lang: Lang = resolve();

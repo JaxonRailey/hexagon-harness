@@ -1,6 +1,6 @@
 //! Lingua dei messaggi di Rust (errori mostrati all'utente, aiuto della riga di comando): italiano o inglese.
 //! L'interfaccia comunica la propria scelta con `set_lang`; senza, vale la lingua del dispositivo
-//! (italiano se il dispositivo è in italiano, inglese altrimenti). Nei test è sempre italiano.
+//! (italiano se il dispositivo è in italiano, inglese altrimenti). Nei test è italiano; HEXAGON_LANG=it|en la forza nei test e nelle build di debug.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -29,8 +29,13 @@ fn device_is_italian() -> bool {
 }
 
 pub fn italian() -> bool {
-    if cfg!(test) {
-        return true;
+    // HEXAGON_LANG=it|en vale nei test e nelle build di debug (per provare le due lingue); mai in quelle di rilascio.
+    if cfg!(any(test, debug_assertions)) {
+        match std::env::var("HEXAGON_LANG") {
+            Ok(v) => return v != "en",
+            Err(_) if cfg!(test) => return true,
+            Err(_) => {}
+        }
     }
     match CHOSEN.load(Ordering::Relaxed) {
         1 => true,
