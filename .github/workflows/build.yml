@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
-            args: ""
+            args: "--bundles nsis"
           # Due build separate, non "universal": Tauri non unisce il secondo eseguibile (la riga di comando).
           - platform: macos-latest
             args: "--target aarch64-apple-darwin"

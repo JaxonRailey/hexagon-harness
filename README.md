@@ -112,7 +112,7 @@ npx tauri build --debug --no-bundle
 npm run test:cli
 ```
 
-Installer: `npm run build:win` su Windows, `npm run build:mac` su un Mac. GitHub Actions ([build.yml](.github/workflows/build.yml)) esegue i test a ogni push e, con un tag `v*`, prepara una release in bozza con gli installer.
+Installer: `npm run build:win` su Windows, `npm run build:mac` su un Mac. GitHub Actions ([build.yml](.github/workflows/build.yml)) esegue i test a ogni push e, con un tag `v*`, prepara una release in bozza con gli installer. Il rilascio completo, con l'installer Windows firmato sul proprio PC, è `npm run release -- X.Y.Z` (serve [GitHub CLI](https://cli.github.com/)).
 
 > **Se fai un fork:** l'app cerca gli aggiornamenti sul sito di questo progetto e accetta solo la sua firma. Cambia `MANIFEST_URL` in [src/lib/updater.ts](src/lib/updater.ts), `REPO` in [scripts/release-lib.mjs](scripts/release-lib.mjs) e genera la tua chiave con `npm run release:keygen`.
 
