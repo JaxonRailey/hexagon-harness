@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { fencedHtml, jsonHtml } from "../lib/markdown";
 import { activityOf } from "../lib/multiagent";
 import { prettyJson } from "../lib/schema";
@@ -14,7 +14,7 @@ import { LiveTail, useFollow, WaitingRow } from "./LiveText";
 import { Markdown } from "./Markdown";
 import { MultiRunView, type MultiControls } from "./MultiRunView";
 
-const num = (x: number) => x.toLocaleString("it-IT");
+const num = (x: number) => x.toLocaleString(locale);
 
 /** Pulsante a sola icona sotto i messaggi: il nome è nel tooltip. */
 function MsgButton({ icon, label, onClick }: { icon: IconName; label: string; onClick(): void }) {

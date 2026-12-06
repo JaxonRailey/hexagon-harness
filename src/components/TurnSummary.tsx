@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { formatDuration, type TurnSummary as Summary } from "../lib/turn";
 import { Icon } from "./Icon";
 
@@ -19,7 +19,7 @@ export function TurnSummary({ summary, tokens, undoable, disabled, onShowFiles, 
   const [open, setOpen] = useState(false);
   const { files, commands, tools, memory, usage, duration } = summary;
   const toolCount = tools.reduce((n, x) => n + x.count, 0);
-  const n = (x: number) => x.toLocaleString("it-IT");
+  const n = (x: number) => x.toLocaleString(locale);
   const parts = [
     files.length > 0 && t.chat.changes(files.length),
     commands.length > 0 && t.turn.commands(commands.length),

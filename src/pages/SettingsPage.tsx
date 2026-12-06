@@ -1,7 +1,8 @@
 import { PageTitle } from "../components/PageTitle";
+import { Dropdown } from "../components/Dropdown";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { t } from "../i18n";
+import { lang, langChoice, setLangChoice, t, type LangChoice } from "../i18n";
 import { backend, type Backend } from "../lib/backend";
 import { DEFAULT_CONTEXT_WINDOW } from "../lib/context";
 import { ParamsFields } from "../components/ParamsFields";
@@ -206,6 +207,18 @@ export function SettingsPage() {
         ))}
       </nav>
       </div>
+
+      {show("general") && <section className="section">
+        <h2>{t.settings.language}</h2>
+        <p className="muted small">{t.settings.languageIntro}</p>
+        <Dropdown value={langChoice()} title={t.settings.languageRestart}
+          onChange={(v) => setLangChoice(v as LangChoice)}
+          options={[
+            { value: "auto", label: `${t.settings.languageAuto} (${lang === "it" ? "Italiano" : "English"})` },
+            { value: "it", label: "Italiano" },
+            { value: "en", label: "English" },
+          ]} />
+      </section>}
 
       {show("general") && <section className="section">
         <h2>{t.settings.appearance}</h2>

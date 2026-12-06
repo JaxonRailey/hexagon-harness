@@ -11,7 +11,7 @@ import { TurnSummary } from "../components/TurnSummary";
 import { Offcanvas } from "../components/Offcanvas";
 import { ParamsFields } from "../components/ParamsFields";
 import { SchemaEditor } from "../components/SchemaEditor";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { autoApproved, liveApproval, withApproval } from "../lib/approval";
 import { backend } from "../lib/backend";
 import { commandControl } from "../lib/commands";
@@ -106,7 +106,7 @@ function ContextMeter({ used, total, onCompact, disabled }: { used: number; tota
       className={`context-meter context-${level}`}
       onClick={onCompact}
       disabled={disabled}
-      title={t.chat.contextUsage(used.toLocaleString("it-IT"), total.toLocaleString("it-IT"), pct)}
+      title={t.chat.contextUsage(used.toLocaleString(locale), total.toLocaleString(locale), pct)}
     >
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
         <circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeOpacity=".2" strokeWidth="2.5" />

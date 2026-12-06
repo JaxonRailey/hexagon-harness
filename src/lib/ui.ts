@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Assistant } from "../types";
+import { locale } from "../i18n";
 import { dialog, type AskOptions } from "./dialog";
 
 /** Porta in vista l'elemento quando cambia `key` (es. il modulo sotto l'elenco, alla scelta di una voce). */
@@ -28,7 +29,7 @@ export function formatSize(bytes: number): string {
 }
 
 export function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+  return new Date(ms).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
 }
 
 /** Ultima parte di un percorso, per mostrare il nome della cartella. */
