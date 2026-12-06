@@ -1,6 +1,8 @@
 # Hexagon
 
-**Il tuo harness AI per il desktop.** Chat, assistenti e lavoro sui tuoi file con i modelli del provider che scegli tu. Scritture e comandi li approvi tu.
+**Un posto tranquillo dove lavorare con l'AI.** Hexagon collega i modelli del provider che scegli tu a una cartella del tuo computer. L'AI può leggere e scrivere lì dentro, e ogni modifica aspetta il tuo sì.
+
+È gratuita, senza account e a codice aperto. Porti tu provider e chiave.
 
 ![Hexagon](docs/og.jpg)
 
@@ -11,14 +13,14 @@
 | Sistema | Stato |
 |---|---|
 | Windows | Provato |
-| macOS | Non ancora compilato né provato |
-| Linux | Non ancora compilato né provato |
+| macOS | Compilato da GitHub (Apple Silicon e Intel), non ancora provato a fondo |
+| Linux | Compilato da GitHub, non ancora provato a fondo |
 
 Gli installer non sono firmati con un certificato del sistema operativo.
 
 ## Funzionalità
 
-- **Qualsiasi provider compatibile con l'API OpenAI** (OpenAI, OpenRouter, Groq, Mistral, Ollama, LM Studio, …), anche più di uno insieme.
+- **Più provider insieme.** Va bene qualsiasi servizio compatibile con l'API OpenAI (OpenAI, OpenRouter, Groq, Mistral, Ollama, LM Studio, …), anche più di uno insieme.
 - **Chat** in streaming con Markdown, formule, diagrammi, conteggio dei token, modifica e rigenerazione dei messaggi, allegati (immagini, PDF, DOCX, testo e codice).
 - **Lavoro su una cartella:** il modello legge, cerca e modifica i file ed esegue comandi, in modalità **Plan** o **Build**. Le modifiche si vedono come diff e si possono annullare, anche quelle fatte dai comandi (con limiti di dimensione).
 - **Più agenti:** un coordinatore divide il lavoro, i sotto-agenti scrivono in aree separate e un revisore controlla il risultato.
@@ -37,9 +39,9 @@ Molte di queste parti si possono spegnere in **Impostazioni → Funzionalità**.
 
 1. Scarica l'installer dalla pagina delle [release](../../releases):
    - **Windows:** `Hexagon_x.y.z_x64-setup.exe` (consigliato: aggiunge anche il comando `hexagon` al PATH);
-   - **macOS:** `.dmg`;
-   - **Linux:** `.AppImage` oppure `.deb`.
-2. Avvia l'installer. Se Windows mostra "Windows ha protetto il PC", scegli **Ulteriori informazioni → Esegui comunque**. Su macOS apri l'app con clic destro → **Apri**.
+   - **macOS:** `.dmg` (`aarch64` per Apple Silicon, `x64` per Intel);
+   - **Linux:** `.AppImage`, `.deb` oppure `.rpm`.
+2. Avvia l'installer. Se Windows mostra "Windows ha protetto il PC", scegli **Ulteriori informazioni → Esegui comunque**. Su macOS apri l'app con click destro → **Apri**.
 3. In Hexagon vai in **Provider**, inserisci URL base e chiave API, premi **Verifica connessione** e poi **Salva**.
 4. Torna alla chat, scegli il modello e scrivi.
 
