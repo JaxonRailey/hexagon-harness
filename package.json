@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "build:win": "tauri build --bundles nsis",
-    "build:mac": "tauri build --target universal-apple-darwin --bundles app,dmg",
+    "build:mac": "tauri build --bundles app,dmg",
     "mock-provider": "node scripts/mock-provider.mjs",
     "mock-telegram": "node scripts/mock-telegram.mjs",
     "mock-mcp-http": "node scripts/mock-mcp-http.mjs",
