@@ -154,9 +154,9 @@ async function desktopBackend(): Promise<Backend> {
 function browserBackend(): Backend {
   const DATA = "harness-data:";
   const mem = new Map<string, string>();
-  const demoRoot = "C:\\Demo\\progetto";
+  const demoRoot = pick("C:\\Demo\\progetto", "C:\\Demo\\project");
   mem.set(`${demoRoot}::README.md`, pick("# Progetto demo\n\nCartella di prova per l'anteprima nel browser.\n", "# Demo project\n\nTest folder for the browser preview.\n"));
-  mem.set(`${demoRoot}::AGENTS.md`, "Rispondi sempre in italiano e in modo conciso.\n");
+  mem.set(`${demoRoot}::AGENTS.md`, pick("Rispondi sempre in italiano e in modo conciso.\n", "Always answer in English and keep it concise.\n"));
   mem.set(`${demoRoot}::src/index.js`, "console.log('ciao');\n");
 
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "").replace(/\/+$/, "");
