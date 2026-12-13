@@ -19,6 +19,7 @@ import { fromBase64 } from "./bytes";
 import { prepareImage, saveImage } from "./images";
 import { formatPageReport, pageUrl } from "./inspect";
 import { detectChecks, nudgeText } from "./verify";
+import { MAX_REVISIONS, reviewGoal } from "./goalReview";
 import { Toolbox, type LoopTools, type MemoryTools, type ToolContext } from "./tools";
 
 /** Istantanee conservate per chat (le più vecchie si eliminano). */
@@ -206,24 +207,34 @@ async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
 
   // Il loop lo guida una skill: senza skill cicliche il modello non vede gli strumenti.
   const cyclic = eff.skills.filter((s) => s.loop);
-  let closed = false;
   const loopTools: LoopTools | undefined = allowLoop && loopAllowed(o) && cyclic.length ? {
     start(name, goal) {
-      if (closed) throw new Error(pick("Loop già chiuso in questo turno.", "Loop already closed in this turn."));
       if (!goal.trim()) throw new Error(pick("Specifica l'obiettivo del loop.", "Provide a loop goal."));
       if (turn.chat.loop?.status === "running") return pick("Un loop è già attivo in questa chat.", "A loop is already active in this chat.");
       const skill = cyclic.find((s) => s.name === name || s.folder === name);
       if (!skill) throw new Error(pick(`Skill ciclica non trovata: ${name}. Disponibili: ${cyclic.map((s) => s.name).join(", ")}`, `Cyclic skill not found: ${name}. Available: ${cyclic.map((s) => s.name).join(", ")}`));
       const limit = o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS;
-      turn.set({ ...turn.chat, loop: { skill: skill.folder, goal: goal.trim(), turns: 1, limit, status: "running" } });
+      turn.set({ ...turn.chat, loop: { startId: turn.user.id, skill: skill.folder, goal: goal.trim(), turns: 1, limit, status: "running" } });
       return pick("Loop avviato: quando questa risposta finisce, Hexagon ti rilancia.", "Loop started: when this reply ends, Hexagon relaunches you.");
     },
-    finish(summary) {
-      if (turn.chat.loop?.status !== "running") return pick("Nessun loop attivo.", "No active loop.");
+    async finish(summary, outcome, opts) {
+      const loop = turn.chat.loop;
+      if (loop?.status !== "running") throw new Error(pick("Nessun loop attivo.", "No active loop."));
       if (!summary.trim()) throw new Error(pick("Specifica l'esito del loop.", "Provide a loop summary."));
-      closed = true;
-      turn.set({ ...turn.chat, loop: { ...turn.chat.loop, status: "done" } });
-      return pick(`Loop chiuso: ${summary}`, `Loop closed: ${summary}`);
+      const check = outcome === "completed" && on.verify;
+      if (check) opts.onProgress?.(t.loop.checking);
+      const { review, usage } = check
+        ? await reviewGoal({ chat: turn.chat, provider: o.provider, model: o.model, signal: o.signal,
+            workspace: eff.workspace, contextWindow, summary })
+        : { review: { outcome: outcome === "completed" ? "unchecked" as const : outcome, detail: summary.trim() }, usage: undefined };
+      if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
+      const revisions = (loop.revisions ?? 0) + (review.outcome === "revise" ? 1 : 0);
+      const pause = review.outcome === "unavailable" || (review.outcome === "revise" && revisions >= MAX_REVISIONS);
+      const text = `${t.loop.verdict[review.outcome]} — ${review.detail}`;
+      turn.set({ ...turn.chat, loop: { ...loop, review, revisions,
+        status: pause ? "paused" : review.outcome === "revise" ? "running" : "done",
+        reason: pause ? "error" : undefined, error: pause ? (review.outcome === "revise" ? t.loop.revisionLimit : t.loop.unavailableReview) : undefined } });
+      return { text, goalReview: review, reviewUsage: usage };
     },
   } : undefined;
 
@@ -333,6 +344,7 @@ async function singleTurn(o: SendOptions, turn: Turn, ctx: Context) {
     history: turn.chat.messages,
     toolbox,
     verify: ctx.verifier(toolbox),
+    loopPaused: () => turn.chat.loop?.status === "paused",
     sources,
     summary: turn.chat.summary,
     signal: o.signal,
@@ -486,7 +498,7 @@ export function resumeLoop(o: Omit<SendOptions, "text">): Promise<Chat> {
   if (loop.status === "done") return Promise.resolve(o.chat);
   const limit = loopAllowed(o) && loop.status === "paused" && loop.turns >= loop.limit
     ? loop.turns + (o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS) : loop.limit;
-  const chat: Chat = { ...o.chat, loop: { ...loop, limit, status: "running", reason: undefined, error: undefined } };
+  const chat: Chat = { ...o.chat, loop: { ...loop, limit, revisions: loop.status === "paused" ? 0 : loop.revisions, status: "running", reason: undefined, error: undefined } };
   o.onUpdate(chat);
   return driveLoop({ ...o, chat, text: "" }, chat, true);
 }

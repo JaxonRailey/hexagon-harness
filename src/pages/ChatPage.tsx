@@ -661,6 +661,8 @@ export function ChatPage() {
         const name = saved.title || t.chat.untitled;
         if (saved.loop?.status === "paused" && (resume || saved.loop !== base.loop)) {
           void notifyIfAway(t.loop.pausedTitle(name), saved.loop.error ?? t.loop.reason[saved.loop.reason ?? "error"], "done");
+        } else if (saved.loop?.review && saved.loop !== base.loop) {
+          void notifyIfAway(t.loop.verdict[saved.loop.review.outcome], name, "done");
         } else if (reply?.error) void notifyIfAway(t.notify.errorTitle(name), reply.error, "done");
         else void notifyIfAway(t.notify.doneTitle(name), reply?.content || t.notify.noText, "done");
       }
@@ -911,6 +913,12 @@ export function ChatPage() {
                         onCancel: () => app.stop(chat.id),
                       } : undefined}
                     />
+                    {m.goalReview && (
+                      <div className={`banner ${m.goalReview.outcome === "verified" ? "banner-info" : "banner-warn"}`}>
+                        <strong>{t.loop.verdict[m.goalReview.outcome]}</strong>
+                        <Markdown text={m.goalReview.detail} compact />
+                      </div>
+                    )}
                     {withSummary && (
                       <TurnSummary summary={summary!} tokens={on.details} undoable={undoableCount(chat, endsTurn!) > 0} disabled={busy}
                         onShowFiles={() => setShowChanges(true)} onUndo={() => void undo(endsTurn!)} />

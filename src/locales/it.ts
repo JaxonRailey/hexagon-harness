@@ -644,6 +644,13 @@ export const it = {
     overflow: " La conversazione non entra nel contesto del modello: aumenta il contesto nel provider e imposta lo stesso valore in Impostazioni, oppure compatta la chat.",
   },
   loop: {
+    verdict: { verified: "Obiettivo verificato dal modello", revise: "Correzioni richieste", blocked: "Obiettivo bloccato", failed: "Obiettivo non raggiunto", unchecked: "Verifica disattivata", unavailable: "Verifica non riuscita" },
+    checking: "Verifica dell'obiettivo in corso…",
+    unavailableReview: "Non è stato possibile ottenere una verifica valida. Riprendi per riprovare.",
+    revisionLimit: "Tre richieste di correzione. Controlla l'ultima verifica prima di riprendere.",
+    denied: "L'utente ha rifiutato un controllo. Non ripeterlo senza nuove indicazioni.",
+    failedCheck: (checks: string) => `Controlli falliti da risolvere prima della chiusura: ${checks}.`,
+    missingCheck: (checks: string) => `Manca un controllo riuscito dopo l'ultima modifica al codice. Esegui i controlli pertinenti rispettando i permessi. Controlli rilevati: ${checks}.`,
     next: (turn: number) => `Continua il loop: giro ${turn}.`,
     retrying: (seconds: number) => `Errore temporaneo: il loop riprova tra ${seconds} secondi.`,
     skillMissing: "La skill del loop non è più disponibile in questa chat.",
@@ -723,7 +730,7 @@ export const it = {
     featureList: {
       assistants: { label: "Assistenti", hint: "Menu e pagina degli assistenti. Spenti, le chat ignorano l'assistente scelto." },
       knowledge: { label: "Knowledge", hint: "Menu e pagina della knowledge. Spenta, nessun documento arriva al modello." },
-      verify: { label: "Verifica a fine turno", hint: "Se il modello cambia codice e chiude senza lanciare i controlli del progetto, Hexagon glielo chiede una volta. Costa almeno un passaggio in più." },
+      verify: { label: "Verifica a fine turno", hint: "Ricorda al modello di controllare il codice modificato. Nei loop, ogni proposta di successo può richiedere una chiamata aggiuntiva allo stesso modello per verificare l'obiettivo. Dopo tre richieste di correzione il loop va in pausa." },
       planMode: { label: "Modalità Plan", hint: "Pulsante Plan/Build nel composer; le nuove chat partono in Build. Spenta, si lavora sempre in Build." },
       multiAgent: { label: "Multi Agent", hint: "Pulsante Multi Agent nel composer. Spento, ogni messaggio usa un solo agente." },
       skills: { label: "Skill", hint: "Pagina delle skill. Spente, il modello non riceve l'elenco delle skill." },

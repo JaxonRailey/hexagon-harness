@@ -413,6 +413,11 @@ export class TelegramBot {
       await store.saveChat(saved);
       if (controller.signal.aborted) return;
       const reply = [...saved.messages].reverse().find((m) => m.role === "assistant");
+      if (saved.loop?.review && saved.loop !== chat.loop) {
+        const { outcome, detail } = saved.loop.review;
+        for (const part of toTelegram(`${t.loop.verdict[outcome]}\n${detail}`)) await this.sendHtml(tgChat, part);
+        if (saved.loop.status === "paused" && !reply?.content) return;
+      }
       if (reply?.error) await this.reply(tgChat, t.telegram.error(reply.error));
       else if (reply?.structured) await this.sendHtml(tgChat, `<pre>${escapeHtml(reply.content)}</pre>`);
       else for (const part of toTelegram(reply?.content || t.notify.noText)) await this.sendHtml(tgChat, part);

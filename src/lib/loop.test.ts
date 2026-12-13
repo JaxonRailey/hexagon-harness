@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConfig, Chat, ChatLoop, Skill } from "../types";
 
+const exits: number[] = [];
+vi.mock("./commands", async orig => ({
+  ...(await orig<typeof import("./commands")>()),
+  runCommand: async () => ({ code: exits.shift() ?? 0, output: "test output", timedOut: false, aborted: false }),
+}));
 vi.mock("./backend", () => ({
-  backend: async () => ({ desktop: true, findAgentsMd: async () => [], read: async () => null, write: async () => {}, list: async () => [] }),
+  backend: async () => ({ desktop: true, findAgentsMd: async () => [],
+    readBytes: async () => new Uint8Array([1, 2, 3]),
+    read: async (_root: string, path: string) => path === "package.json" ? '{"scripts":{"test":"vitest run"}}' : null,
+    write: async () => {}, list: async () => [] }),
 }));
 
 // Modello finto: ogni passaggio esegue il prossimo elemento del copione.
@@ -10,9 +18,20 @@ type Step = { tool: string; args: Record<string, unknown> } | { text: string } |
 const steps: Step[] = [];
 const systems: string[] = [];
 const toolNames: string[][] = [];
+const reviews: (string | Error)[] = [];
+const requests: string[] = [];
+const visual: string[] = [];
 vi.mock("./llm", async (orig) => ({
   ...(await orig<typeof import("./llm")>()),
   async *streamChat(_p: unknown, body: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }) {
+    if (body.messages[0].content === t.prompt.goalReview) {
+      expect(body.tools).toBeUndefined();
+      requests.push(String(body.messages[1].content));
+      visual.push(JSON.stringify(body.messages.slice(2)));
+      const response = reviews.shift() ?? '{"outcome":"verified","detail":"Riscontro"}';
+      if (response instanceof Error) throw response;
+      return void (yield { content: response, usage: { input: 800, output: 100 } });
+    }
     systems.push(String(body.messages[0].content));
     toolNames.push((body.tools ?? []).map((t) => t.function.name));
     const step = steps.shift() ?? { text: "Lavoro." };
@@ -22,6 +41,7 @@ vi.mock("./llm", async (orig) => ({
   },
 }));
 
+const { t } = await import("../i18n");
 const { ProviderError } = await import("./llm");
 const { LOOP_RETRY_DELAYS, resumeLoop, sendMessage, sendMultiMessage } = await import("./runner");
 const { parseSkill } = await import("./skills");
@@ -43,9 +63,110 @@ function options(patch: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  reviews.length = requests.length = exits.length = visual.length = 0;
   steps.length = 0;
   systems.length = 0;
   toolNames.length = 0;
+});
+
+describe("verifica dell'obiettivo", () => {
+  const revise = '{"outcome":"revise","detail":"Manca il secondo requisito"}';
+  const write = { tool: "write_file", args: { path: "a.ts", content: "const a = 1;" } };
+  const check = { tool: "run_command", args: { command: "npm test" } };
+
+  it("include gli allegati e gli ultimi due screenshot anche dopo la ripresa", async () => {
+    const image = (name: string) => ({ name, file: name, mime: "image/png" });
+    const saved = chat({ loop: { ...running, startId: "a" }, messages: [
+      { id: "a", role: "user", createdAt: 0, content: "Controlla", attachments: [{ path: "spec.md", content: "Requisiti" }], images: [image("originale.png")] },
+      ...["prima.png", "seconda.png", "terza.png"].map(name => ({
+        id: name, role: "tool" as const, toolName: "inspect_page", createdAt: 1, content: "Pagina", images: [image(name)],
+      })),
+    ] });
+    steps.push(finish, { text: "Fine" });
+    await resumeLoop(options({ chat: saved }));
+    expect(requests[0]).toContain("Requisiti");
+    expect(visual[0]).toContain("originale.png");
+    expect(visual[0]).not.toContain("prima.png");
+    expect(visual[0]).toContain("seconda.png");
+    expect(visual[0]).toContain("terza.png");
+  });
+
+  it("Ferma durante la verifica prevale sulla chiusura", async () => {
+    const controller = new AbortController();
+    steps.push(start, finish);
+    const final = await sendMessage(options({ signal: controller.signal, onUpdate: (c: Chat) => {
+      if (c.messages.at(-1)?.content === t.loop.checking) controller.abort();
+    } }));
+    expect(final.loop).toMatchObject({ status: "paused", reason: "user" });
+    expect(final.loop?.review).toBeUndefined();
+    expect(requests).toHaveLength(0);
+  });
+
+  it("non esegue scritture dopo una chiusura verificata", async () => {
+    const confirm = vi.fn(async () => true);
+    steps.push(start, finish, write, { text: "Fine" });
+    const final = await sendMessage(options({ confirm }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(final.messages.at(-2)?.error).toBeTruthy();
+  });
+
+  it("verifica anche il primo giro, conta i token e mantiene la richiesta originale dopo le correzioni", async () => {
+    reviews.push(revise);
+    steps.push(start, finish, { text: "Correggo" }, finish, { text: "Fine" });
+    const final = await sendMessage(options({ text: "Richiesta originale" }));
+    expect(requests).toHaveLength(2);
+    expect(JSON.parse(requests[1])).toMatchObject({ request: "Richiesta originale", goal: "Finire" });
+    expect(final.messages.filter(m => m.goalReview).map(m => m.goalReview?.outcome)).toEqual(["revise", "verified"]);
+    expect(final.loop).toMatchObject({ status: "done", revisions: 1, review: { outcome: "verified" } });
+    expect(final.messages.at(-1)?.usage?.input).toBeGreaterThanOrEqual(800);
+    expect(toolNames.at(-1)).toEqual([]);
+  });
+
+  it("si ferma dopo tre richieste di correzione", async () => {
+    reviews.push(revise, revise, revise);
+    steps.push(start, finish, finish, finish);
+    const final = await sendMessage(options());
+    expect(final.loop).toMatchObject({ status: "paused", revisions: 3 });
+    expect(requests).toHaveLength(3);
+    steps.push(finish, { text: "Ok" });
+    expect((await resumeLoop(options({ chat: final }))).loop?.status).toBe("done");
+  });
+
+  it.each(["{}", "non JSON", '{"outcome":"verified","detail":""}', new Error("offline")])("non accetta una verifica non valida %s", async response => {
+    reviews.push(response);
+    steps.push(start, finish);
+    expect((await sendMessage(options())).loop).toMatchObject({ status: "paused", review: { outcome: "unavailable" } });
+  });
+
+  it.each(["blocked", "failed"])("registra %s senza chiamare il verificatore", async outcome => {
+    steps.push(start, { tool: "loop_finish", args: { summary: "Stop", outcome } }, { text: "Fine" });
+    expect((await sendMessage(options())).loop?.review?.outcome).toBe(outcome);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("rispetta la funzionalità disattivata", async () => {
+    steps.push(start, finish, { text: "Fine" });
+    const final = await sendMessage(options({ config: { ...config, features: { verify: false } } }));
+    expect(final.loop?.review?.outcome).toBe("unchecked");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("rifiuta test precedenti alla scrittura e test falliti, accetta la nuova esecuzione", async () => {
+    exits.push(0, 1, 0);
+    steps.push(start, check, write, finish, check, finish, check, finish, { text: "Fine" });
+    const final = await sendMessage(options());
+    expect(final.messages.filter(m => m.goalReview).map(m => m.goalReview?.outcome)).toEqual(["revise", "revise", "verified"]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("test output");
+  });
+
+  it("rispetta un rifiuto senza chiedere nuovamente il comando", async () => {
+    const confirm = vi.fn(async (r: { kind: string }) => r.kind !== "command");
+    steps.push(start, write, check, finish, { text: "Fine" });
+    expect((await sendMessage(options({ confirm }))).loop?.review?.outcome).toBe("blocked");
+    expect(requests).toHaveLength(0);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("configurazione del loop", () => {

@@ -261,6 +261,7 @@ export interface TurnOptions {
   responseFormat?: Record<string, unknown>;
   onUpdate(messages: ChatMessage[]): void;
   onLoopChange?(): Promise<void>;
+  loopPaused?(): boolean;
   /** Richiamo da inviare se il turno si chiude con codice non verificato; null = niente da dire. */
   verify?(): Promise<string | null>;
   /** Errore che ha fermato il turno, così com'è (la riga di comando ne stampa la risposta originale). */
@@ -280,7 +281,8 @@ function pathOf(args: string): string | undefined {
 export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
   const messages = [...o.history];
   const publish = () => o.onUpdate(messages.map((m) => ({ ...m })));
-  const tools = o.toolbox.specs();
+  let tools = o.toolbox.specs();
+  let finished = false;
   const usage: TokenUsage = { input: 0, output: 0 };
   let last: ChatMessage | undefined;
   // Il modello ha rifiutato le immagini degli strumenti: per il resto del turno non si mandano.
@@ -388,7 +390,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         delete reply.toolCalls;
         // Una volta per turno, e solo se resta un passaggio. Con uno schema la risposta è già quella finale.
         const asked = messages.slice(messages.findLastIndex((m) => m.role === "user")).some((m) => m.nudge);
-        const nudge = !asked && reply.content.trim() && !o.responseFormat && step < maxSteps - 1 ? await o.verify?.() : null;
+        const nudge = !finished && !asked && reply.content.trim() && !o.responseFormat && step < maxSteps - 1 ? await o.verify?.() : null;
         if (nudge) {
           if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
           reply.nudge = nudge;
@@ -414,13 +416,29 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         };
         messages.push(result);
         publish();
-        const { output, error, images: produced } = await o.toolbox.run(call.name, call.arguments, {
-          signal: o.signal,
-          onProgress(text) {
-            result.content = text;
-            publish();
-          },
-        });
+        const run: Awaited<ReturnType<Toolbox["run"]>> = finished
+          ? { output: t.prompt.loopClosed, error: true }
+          : await o.toolbox.run(call.name, call.arguments, {
+              signal: o.signal,
+              onProgress(text) {
+                result.content = text;
+                publish();
+              },
+            });
+        const { output, error, images: produced, commandStatus, writtenPath, goalReview, reviewUsage } = run;
+        if (commandStatus) result.commandStatus = commandStatus;
+        if (writtenPath) result.writtenPath = writtenPath;
+        if (reviewUsage) {
+          usage.input += reviewUsage.input;
+          usage.output += reviewUsage.output;
+          usage.cached = (usage.cached ?? 0) + (reviewUsage.cached ?? 0);
+          if (reviewUsage.estimated) usage.estimated = true;
+        }
+        if (goalReview) {
+          result.goalReview = goalReview;
+          finished = goalReview.outcome !== "revise" || !!o.loopPaused?.();
+          if (finished) tools = [];
+        }
         const note = stall.check(call.name, call.arguments, output, error);
         result.content = note ? `${output}\n\n${t.prompt.hexagonNote(note)}` : output;
         result.error = error ? output : undefined;
@@ -428,7 +446,9 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         delete result.running;
         publish();
         if (!error && (call.name === "loop_start" || call.name === "loop_finish")) await o.onLoopChange?.();
+        if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
       }
+      if (finished && (o.loopPaused?.() || step === maxSteps - 1)) break;
       if (step === maxSteps - 1) {
         reply.error = t.prompt.stepLimit;
         reply.errorKind = "limit";

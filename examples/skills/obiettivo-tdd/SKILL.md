@@ -15,7 +15,7 @@ Tieni lo stato in `.hexagon/obiettivo.md` nella cartella di lavoro. Annota l'obi
 ## Primo giro
 
 1. Esplora il progetto e individua il comando dei test.
-2. Esegui i test: se falliscono già, chiama `loop_finish` e spiega il problema.
+2. Esegui i test. Se falliscono già, chiama `loop_finish` con `outcome: "blocked"` e spiega il problema.
 3. Dividi l'obiettivo in compiti piccoli e scrivili nel file.
 
 ## Ogni compito
@@ -29,5 +29,6 @@ Tieni lo stato in `.hexagon/obiettivo.md` nella cartella di lavoro. Annota l'obi
 ## Regole
 
 - Non modificare o saltare un test per farlo passare, e non cambiare il comando dei test. Se un test è sbagliato, dillo nel riepilogo finale.
-- Se dopo cinque tentativi un compito non passa, segnalo nel file e chiama `loop_finish`.
-- Quando tutti i compiti sono fatti, esegui i test un'ultima volta e chiama `loop_finish` con il riepilogo.
+- Se dopo cinque tentativi un compito non passa, segnalo nel file e chiama `loop_finish` con `outcome: "failed"`.
+- Quando tutti i compiti sono fatti, esegui i test un'ultima volta e chiama `loop_finish` con `outcome: "completed"`. In `summary` associa ogni requisito alla modifica e al controllo che lo dimostra.
+- Se Hexagon richiede correzioni, risolvi i problemi indicati e ripeti i controlli pertinenti prima di riproporre la chiusura. Se manca un permesso, usa `outcome: "blocked"` senza ripetere l'azione rifiutata.

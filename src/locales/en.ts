@@ -645,6 +645,13 @@ export const en: Locale = {
     overflow: " The conversation doesn't fit in the model's context: increase the context in the provider and set the same value in Settings, or compact the chat.",
   },
   loop: {
+    verdict: { verified: "Goal verified by the model", revise: "Changes requested", blocked: "Goal blocked", failed: "Goal not reached", unchecked: "Verification disabled", unavailable: "Verification unsuccessful" },
+    checking: "Verifying the goal…",
+    unavailableReview: "Could not obtain a valid review. Resume to try again.",
+    revisionLimit: "Three requests for changes. Check the latest review before resuming.",
+    denied: "The user declined a check. Do not retry without new instructions.",
+    failedCheck: (checks: string) => `Resolve failed checks before closing: ${checks}.`,
+    missingCheck: (checks: string) => `No successful check since the last code change. Run relevant checks subject to permissions. Detected checks: ${checks}.`,
     next: (turn: number) => `Loop continues: round ${turn}.`,
     retrying: (seconds: number) => `Temporary error: the loop retries in ${seconds} seconds.`,
     skillMissing: "The loop's skill is no longer available in this chat.",
@@ -724,7 +731,7 @@ export const en: Locale = {
     featureList: {
       assistants: { label: "Assistants", hint: "Assistants menu and page. When off, chats ignore the chosen assistant." },
       knowledge: { label: "Knowledge", hint: "Knowledge menu and page. When off, no document reaches the model." },
-      verify: { label: "End-of-turn check", hint: "If the model changes code and finishes without running the project's checks, Hexagon asks it once. It costs at least one extra step." },
+      verify: { label: "End-of-turn check", hint: "Reminds the model to check changed code. In loops, each proposed success may require an extra call to the same model to verify the goal. The loop pauses after three requests for changes." },
       planMode: { label: "Plan mode", hint: "Plan/Build button in the composer; new chats start in Build. When off, you always work in Build." },
       multiAgent: { label: "Multi Agent", hint: "Multi Agent button in the composer. When off, each message uses a single agent." },
       skills: { label: "Skills", hint: "Skills page. When off, the model doesn't receive the list of skills." },

@@ -1,5 +1,5 @@
 import { pick } from "../i18n";
-import type { ChatMode, ConfirmRequest, ImageRef, KnowledgeDoc, MemoryScope, Skill } from "../types";
+import type { ChatMessage, ChatMode, ConfirmRequest, ImageRef, KnowledgeDoc, MemoryScope, Skill, TokenUsage } from "../types";
 import { backend } from "./backend";
 import { commandControl, formatResult, runCommand, timeoutSeconds } from "./commands";
 import { searchDocs } from "./knowledge";
@@ -57,7 +57,7 @@ export interface ToolContext {
 export interface LoopTools {
   /** Avvia il loop e restituisce l'esito per il modello. */
   start(skill: string, goal: string): string;
-  finish(summary: string): string;
+  finish(summary: string, outcome: "completed" | "blocked" | "failed", opts: RunOptions): Promise<ToolOutput>;
 }
 
 function loopTools(loop: LoopTools): ToolImpl[] {
@@ -77,11 +77,14 @@ function loopTools(loop: LoopTools): ToolImpl[] {
       },
     },
     {
-      spec: fn("loop_finish", pick("Chiude il loop agentico in corso: obiettivo raggiunto, oppure impossibile proseguire.", "Ends the running agentic loop: goal reached, or impossible to continue."), {
+      spec: fn("loop_finish", pick("Proponi la chiusura come ultima azione. Per completed fornisci prove verificabili per ogni requisito. Se la verifica chiede correzioni, eseguile prima di riprovare. Usa blocked per impedimenti esterni o permessi negati, failed per un insuccesso definitivo.", "Propose closure as your last action. For completed, give verifiable evidence for every requirement. Address any requested changes before retrying. Use blocked for external obstacles or denied permissions, failed for a definitive failure."), {
+        outcome: { type: "string", enum: ["completed", "blocked", "failed"] },
         summary: { type: "string", description: pick("Com'è finito il lavoro, in poche righe.", "How the work ended, in a few lines.") },
-      }, ["summary"]),
-      async run(args) {
-        return loop.finish(str(args, "summary"));
+      }, ["summary", "outcome"]),
+      async run(args, opts) {
+        const outcome = str(args, "outcome", "completed");
+        if (outcome !== "completed" && outcome !== "blocked" && outcome !== "failed") throw new Error(pick("Esito non valido.", "Invalid outcome."));
+        return loop.finish(str(args, "summary"), outcome, opts);
       },
     },
   ];
@@ -208,6 +211,10 @@ export interface RunOptions {
 /** Esito di uno strumento: testo per il modello e, se serve, immagini (es. screenshot). */
 export interface ToolOutput {
   text: string;
+  commandStatus?: ChatMessage["commandStatus"];
+  writtenPath?: string;
+  goalReview?: ChatMessage["goalReview"];
+  reviewUsage?: TokenUsage;
   images?: ImageRef[];
 }
 
@@ -346,13 +353,13 @@ function commandTool(root: string, unverified: Unverified, confirm: ToolContext[
       const ok = await confirm({ kind: "command", command, cwd: root });
       unverified.ran(command);
       if (!ok) {
-        return pick("L'utente ha rifiutato il comando. Chiedi come preferisce procedere.", "The user rejected the command. Ask how they prefer to proceed.");
+        return { commandStatus: "denied", text: pick("L'utente ha rifiutato il comando. Chiedi come preferisce procedere.", "The user rejected the command. Ask how they prefer to proceed.") };
       }
       // Un'istantanea non riuscita non blocca il comando: semplicemente non sarà annullabile.
       await beforeCommand?.(command).catch(() => {});
       const seconds = timeoutSeconds(args.timeout_seconds);
       const result = await runCommand(root, command, seconds, { ...opts, signal: commandControl.signal(opts.signal) });
-      return formatResult(result, seconds);
+      return { text: formatResult(result, seconds), commandStatus: result.code === 0 && !result.timedOut && !result.aborted ? "passed" : "failed" };
     },
   };
 }
@@ -388,7 +395,7 @@ function workspaceTools(root: string, ctx: ToolContext, seen: SeenFiles, unverif
     ctx.onChange?.({ path, before, after });
     // Dopo edit_file si conosce tutto il file solo se lo si conosceva già.
     if (before === null || wholeFile || seen.get(path) === before) seen.set(path, after);
-    return before === null ? pick(`File creato: ${path}`, `File created: ${path}`) : pick(`File aggiornato: ${path}`, `File updated: ${path}`);
+    return { writtenPath: path, text: before === null ? pick(`File creato: ${path}`, `File created: ${path}`) : pick(`File aggiornato: ${path}`, `File updated: ${path}`) };
   };
 
   return [
@@ -650,7 +657,7 @@ export class Toolbox {
   }
 
   /** Esegue uno strumento e restituisce sempre un testo per il modello, anche in caso di errore. */
-  async run(name: string, rawArgs: string, opts: RunOptions = {}): Promise<{ output: string; error: boolean; images?: ImageRef[] }> {
+  async run(name: string, rawArgs: string, opts: RunOptions = {}): Promise<{ output: string; error: boolean } & Omit<ToolOutput, "text">> {
     const tool = this.tools.get(name);
     if (!tool) return { output: pick(`Strumento sconosciuto: ${name}`, `Unknown tool: ${name}`), error: true };
     let args: Record<string, unknown>;
@@ -661,7 +668,10 @@ export class Toolbox {
     }
     try {
       const res = await tool.run(args, opts);
-      return typeof res === "string" ? { output: res, error: false } : { output: res.text, error: false, images: res.images };
+      if (typeof res === "string") return { output: res, error: false };
+      if (!this.tools.has("loop_finish") && !res.images) return { output: res.text, error: false };
+      const { text, ...metadata } = res;
+      return { ...metadata, output: text, error: false };
     } catch (e) {
       return { output: pick(`Errore: ${e instanceof Error ? e.message : String(e)}`, `Error: ${e instanceof Error ? e.message : String(e)}`), error: true };
     }

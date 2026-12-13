@@ -292,6 +292,9 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
+  commandStatus?: "passed" | "failed" | "denied";
+  writtenPath?: string;
+  goalReview?: GoalReview;
   sources?: Source[];
   /** File della cartella allegati con @percorso (messaggi dell'utente). */
   attachments?: Attachment[];
@@ -386,8 +389,16 @@ export interface TokenUsage {
   estimated?: boolean;
 }
 
+export interface GoalReview {
+  outcome: "verified" | "revise" | "blocked" | "failed" | "unchecked" | "unavailable";
+  detail: string;
+}
+
 /** Loop agentico della chat: le istruzioni vengono dalla skill, Hexagon rilancia il modello fino a `loop_finish`. */
 export interface ChatLoop {
+  startId?: string;
+  revisions?: number;
+  review?: GoalReview;
   /** Cartella della skill ciclica. */
   skill: string;
   goal: string;
