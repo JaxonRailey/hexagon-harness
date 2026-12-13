@@ -6,16 +6,18 @@ import { SpacePanel } from "./components/SpacePanel";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { t } from "./i18n";
 import { features } from "./lib/storage";
-import { AssistantsPage } from "./pages/AssistantsPage";
 import { ChatPage } from "./pages/ChatPage";
-import { KnowledgePage } from "./pages/KnowledgePage";
-import { McpPage } from "./pages/McpPage";
-import { MemoryPage } from "./pages/MemoryPage";
-import { ProvidersPage } from "./pages/ProvidersPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { SkillsPage } from "./pages/SkillsPage";
-import { TasksPage } from "./pages/TasksPage";
 import { useApp } from "./state";
+import { lazyView } from "./components/lazyView";
+
+const AssistantsPage = lazyView(() => import("./pages/AssistantsPage").then(m => m.AssistantsPage));
+const KnowledgePage = lazyView(() => import("./pages/KnowledgePage").then(m => m.KnowledgePage));
+const McpPage = lazyView(() => import("./pages/McpPage").then(m => m.McpPage));
+const MemoryPage = lazyView(() => import("./pages/MemoryPage").then(m => m.MemoryPage));
+const ProvidersPage = lazyView(() => import("./pages/ProvidersPage").then(m => m.ProvidersPage));
+const SettingsPage = lazyView(() => import("./pages/SettingsPage").then(m => m.SettingsPage));
+const SkillsPage = lazyView(() => import("./pages/SkillsPage").then(m => m.SkillsPage));
+const TasksPage = lazyView(() => import("./pages/TasksPage").then(m => m.TasksPage));
 
 export function App() {
   const { view, desktop, config } = useApp();

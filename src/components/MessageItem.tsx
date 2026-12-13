@@ -11,7 +11,7 @@ import { Elapsed } from "./Elapsed";
 import { Icon, type IconName } from "./Icon";
 import { ImageList } from "./ImageThumb";
 import { LiveTail, useFollow, WaitingRow } from "./LiveText";
-import { Markdown } from "./Markdown";
+import { MarkdownContent as Markdown } from "./MarkdownContent";
 import { MultiRunView, type MultiControls } from "./MultiRunView";
 
 const num = (x: number) => x.toLocaleString(locale);

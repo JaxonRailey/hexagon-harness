@@ -9,12 +9,11 @@ import { LimitPreview, LoopLimits } from "../components/LoopLimits";
 import { changeActiveBudget, loopPausing } from "../lib/budgetMeter";
 import { MemoryChanges } from "../components/MemoryChanges";
 import { WaitingRow } from "../components/LiveText";
-import { MessageItem } from "../components/MessageItem";
 import { TurnSummary } from "../components/TurnSummary";
 import { Offcanvas } from "../components/Offcanvas";
 import { ParamsFields } from "../components/ParamsFields";
-import { SchemaEditor } from "../components/SchemaEditor";
 import { locale, t } from "../i18n";
+import { lazyView } from "../components/lazyView";
 import { autoApproved, liveApproval, withApproval } from "../lib/approval";
 import { backend } from "../lib/backend";
 import { commandControl } from "../lib/commands";
@@ -123,6 +122,9 @@ function ContextMeter({ used, total, onCompact, disabled }: { used: number; tota
 
 /** Chat il cui loop è già ripartito da solo in questa sessione: un errore non deve farlo ripartire all'infinito. */
 const resumedLoops = new Set<string>();
+
+const MessageItem = lazyView(() => import("../components/MessageItem").then(m => m.MessageItem));
+const SchemaEditor = lazyView(() => import("../components/SchemaEditor").then(m => m.SchemaEditor));
 
 export function ChatPage() {
   const app = useApp();
