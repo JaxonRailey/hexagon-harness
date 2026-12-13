@@ -62,6 +62,52 @@ describe("configurazione del loop", () => {
 });
 
 describe("loop agentico", () => {
+  it("non continua se non può salvare l'avvio", async () => {
+    steps.push(start, { text: "Non deve partire" });
+    const final = await sendMessage(options({ save: async () => { throw new Error("Disco pieno"); } }));
+    expect(final.loop).toMatchObject({ status: "paused", reason: "error", error: "Disco pieno" });
+    expect(systems).toHaveLength(1);
+  });
+
+  it("al riavvio rispetta il limite salvato e non riapre un loop chiuso", async () => {
+    const saved = chat({ loop: { ...running, turns: 10 } });
+    expect((await resumeLoop(options({ chat: saved }))).loop).toMatchObject({ status: "paused", reason: "limit", limit: 10 });
+    const done = chat({ loop: { ...running, status: "done" } });
+    expect(await resumeLoop(options({ chat: done }))).toBe(done);
+    expect(systems).toHaveLength(0);
+  });
+
+  it.each([{ mode: "plan" as const }, { multi: true }])("non riparte in modalità incompatibile %o", async (mode) => {
+    const final = await resumeLoop(options({ chat: chat({ ...mode, loop: running }) }));
+    expect(final.loop).toMatchObject({ status: "paused", reason: "error", turns: 1 });
+    expect(systems).toHaveLength(0);
+  });
+
+  it("salva i risultati degli strumenti e impedisce il riavvio nello stesso turno", async () => {
+    const saved: Chat[] = [];
+    steps.push(start, finish, start, { text: "Fine." });
+    const final = await sendMessage(options({ save: async (c: Chat) => void saved.push(c) }));
+    expect(saved[0].messages.at(-1)).toMatchObject({ toolName: "loop_start" });
+    expect(saved[0].messages.at(-1)?.running).toBeFalsy();
+    expect(saved[1].messages.at(-1)).toMatchObject({ toolName: "loop_finish" });
+    expect(saved[1].loop?.status).toBe("done");
+    expect(final.loop?.status).toBe("done");
+    expect(final.messages.at(-2)?.error).toBeTruthy();
+  });
+
+  it("dopo tre risposte identiche senza strumenti va in pausa e si può riprendere", async () => {
+    steps.push(start, { text: "Via" }, { text: "Ci lavoro" }, { text: "Ci  lavoro" }, { text: "Ci lavoro" });
+    const paused = await sendMessage(options());
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "stalled", turns: 4 });
+    steps.push(finish, { text: "Fine." });
+    expect((await resumeLoop(options({ chat: paused }))).loop?.status).toBe("done");
+  });
+
+  it("una risposta diversa interrompe la sequenza", async () => {
+    steps.push(start, ...["Via", "A", "A", "B", "A", "A"].map(text => ({ text })), finish, { text: "Fine." });
+    expect((await sendMessage(options())).loop?.status).toBe("done");
+  });
+
   it("offre gli strumenti solo con una skill ciclica, in Build e con un solo agente", async () => {
     steps.push({ text: "Ciao" }, { text: "Ciao" }, { text: "Ciao" }, { text: "Ciao" });
     await sendMessage(options());
@@ -167,6 +213,8 @@ describe("loop agentico", () => {
   it("se la skill non c'è più si ferma", async () => {
     const final = await resumeLoop(options({ chat: chat({ loop: running }), skills: [] }));
     expect(final.loop).toMatchObject({ status: "paused", reason: "error" });
+    expect(final.loop?.turns).toBe(1);
+    expect(final.messages).toHaveLength(0);
     expect(systems).toHaveLength(0);
   });
 });

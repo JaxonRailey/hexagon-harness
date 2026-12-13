@@ -38,7 +38,9 @@ export const enPrompt: Locale["prompt"] = {
     `You are running an agentic loop with the skill "${skill}". Goal: ${goal}\n\n` +
     "After every reply Hexagon relaunches you on its own. Old messages may be summarized and the work may be interrupted: " +
     "keep track of progress as the skill says and resume from there. " +
-    "When the goal is reached, or you cannot continue, call loop_finish.\n\n" +
+    "The loop is already active. Skip startup instructions. Check the effects of interrupted actions before repeating them. " +
+    "Each round, take a concrete step and report what you verified and what remains. If an attempt fails, use the result to adjust your approach. " +
+    "When the goal is reached or you cannot continue, call loop_finish with the outcome, evidence and any blockers.\n\n" +
     `### Skill instructions\n${body}`,
   today: (date: string) => `Today's date: ${date}.`,
   agentArea: (areas: string) =>

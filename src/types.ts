@@ -397,7 +397,7 @@ export interface ChatLoop {
   limit: number;
   status: "running" | "paused" | "done";
   /** Perché è fermo: l'utente, il limite di giri o un errore. */
-  reason?: "user" | "limit" | "error";
+  reason?: "user" | "limit" | "error" | "stalled";
   error?: string;
 }
 

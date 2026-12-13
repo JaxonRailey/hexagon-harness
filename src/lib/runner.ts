@@ -206,21 +206,24 @@ async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
 
   // Il loop lo guida una skill: senza skill cicliche il modello non vede gli strumenti.
   const cyclic = eff.skills.filter((s) => s.loop);
-  const loopTools: LoopTools | undefined = allowLoop && !o.task && mode !== "plan" && cyclic.length ? {
+  let closed = false;
+  const loopTools: LoopTools | undefined = allowLoop && loopAllowed(o) && cyclic.length ? {
     start(name, goal) {
+      if (closed) throw new Error(pick("Loop già chiuso in questo turno.", "Loop already closed in this turn."));
+      if (!goal.trim()) throw new Error(pick("Specifica l'obiettivo del loop.", "Provide a loop goal."));
       if (turn.chat.loop?.status === "running") return pick("Un loop è già attivo in questa chat.", "A loop is already active in this chat.");
       const skill = cyclic.find((s) => s.name === name || s.folder === name);
       if (!skill) throw new Error(pick(`Skill ciclica non trovata: ${name}. Disponibili: ${cyclic.map((s) => s.name).join(", ")}`, `Cyclic skill not found: ${name}. Available: ${cyclic.map((s) => s.name).join(", ")}`));
       const limit = o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS;
       turn.set({ ...turn.chat, loop: { skill: skill.folder, goal: goal.trim(), turns: 1, limit, status: "running" } });
-      // Salvato subito: se l'app si chiude durante il primo giro, il loop riparte.
-      void saveLoop(o, turn.chat).catch(() => {});
       return pick("Loop avviato: quando questa risposta finisce, Hexagon ti rilancia.", "Loop started: when this reply ends, Hexagon relaunches you.");
     },
     finish(summary) {
       if (turn.chat.loop?.status !== "running") return pick("Nessun loop attivo.", "No active loop.");
+      if (!summary.trim()) throw new Error(pick("Specifica l'esito del loop.", "Provide a loop summary."));
+      closed = true;
       turn.set({ ...turn.chat, loop: { ...turn.chat.loop, status: "done" } });
-      return `Loop chiuso: ${summary}`;
+      return pick(`Loop chiuso: ${summary}`, `Loop closed: ${summary}`);
     },
   } : undefined;
 
@@ -321,7 +324,7 @@ async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
 
 /** Turno normale con un solo agente sulla conversazione intera. */
 async function singleTurn(o: SendOptions, turn: Turn, ctx: Context) {
-  const sources = searchDocs(ctx.docs, o.text);
+  const sources = searchDocs(ctx.docs, turn.user.loop ? turn.chat.loop!.goal : o.text);
   const toolbox = ctx.toolbox();
   const messages = await runTurn({
     ...ctx.request,
@@ -333,6 +336,17 @@ async function singleTurn(o: SendOptions, turn: Turn, ctx: Context) {
     sources,
     summary: turn.chat.summary,
     signal: o.signal,
+    async onLoopChange() {
+      try {
+        await saveLoop(o, turn.chat);
+      } catch (e) {
+        // Un errore locale non deve avviare i tentativi automatici del provider.
+        if (turn.chat.loop?.status === "running") {
+          turn.chat = stopLoop(o, turn.chat, "error", e instanceof Error ? e.message : String(e));
+        }
+        throw e;
+      }
+    },
     onUpdate(messages) {
       turn.set({ ...turn.chat, messages, updatedAt: Date.now() });
     },
@@ -351,15 +365,21 @@ function saveLoop(o: SendOptions, chat: Chat): Promise<void> {
   return (o.save ?? saveChat)(chat);
 }
 
+function loopAllowed(o: Omit<SendOptions, "text">): boolean {
+  return !o.task && chatMode(o.chat, o.config) !== "plan" && !(o.chat.multi && features(o.config).multiAgent);
+}
+
 /** Attesa interrompibile; alla fine si controlla `signal`. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
+    const timer = setTimeout(done, ms);
+    function done() {
       clearTimeout(timer);
+      signal.removeEventListener("abort", done);
       resolve();
-    }, { once: true });
+    }
+    signal.addEventListener("abort", done, { once: true });
   });
 }
 
@@ -385,9 +405,20 @@ async function driveLoop(o: SendOptions, start: Chat, resumed = false): Promise<
   if (start.loop?.status !== "running") return start;
   let chat = start;
   let failures = 0;
+  let previous: string | undefined;
+  let repeats = 0;
   let judge = !resumed;
   while (chat.loop?.status === "running") {
-    await saveLoop(o, chat);
+    if (!loopAllowed(o)) {
+      chat = stopLoop(o, chat, "error", t.loop.unavailable);
+      break;
+    }
+    try {
+      await saveLoop(o, chat);
+    } catch (e) {
+      chat = stopLoop(o, chat, "error", e instanceof Error ? e.message : String(e));
+      break;
+    }
     if (o.signal.aborted) {
       chat = stopLoop(o, chat, "user");
       break;
@@ -396,6 +427,7 @@ async function driveLoop(o: SendOptions, start: Chat, resumed = false): Promise<
     judge = true;
     const failed = !!reply?.error && reply.errorKind !== "limit";
     if (failed) {
+      repeats = 0;
       if (reply.errorKind !== "retry" || failures >= LOOP_RETRY_DELAYS.length) {
         chat = stopLoop(o, chat, "error", reply.error);
         break;
@@ -410,14 +442,31 @@ async function driveLoop(o: SendOptions, start: Chat, resumed = false): Promise<
         chat = stopLoop(o, chat, "limit");
         break;
       }
+      // Solo giri automatici senza strumenti. Un controllo ripetuto può essere voluto.
+      const lastUser = chat.messages.findLastIndex((m) => m.role === "user");
+      if (reply && chat.messages[lastUser]?.loop && !chat.messages.slice(lastUser).some((m) => m.toolCalls?.length)) {
+        const answer = reply.content.trim().replace(/\s+/g, " ");
+        repeats = answer === previous ? repeats + 1 : 1;
+        previous = answer;
+        if (repeats >= 3) {
+          chat = stopLoop(o, chat, "stalled");
+          break;
+        }
+      } else {
+        repeats = 0;
+      }
     }
     try {
       chat = await compactLoop(o, chat);
+      if (o.signal.aborted) {
+        chat = stopLoop(o, chat, "user");
+        break;
+      }
       const turns = chat.loop!.turns + (failed ? 0 : 1);
       const turn = startTurn({ ...o, chat: { ...chat, loop: { ...chat.loop!, turns } }, text: t.loop.next(turns), attachments: undefined, images: undefined }, turns);
       const ctx = await prepare(o, turn, true);
-      if (!ctx.loopReady) {
-        chat = stopLoop(o, turn.chat, "error", t.loop.skillMissing);
+      if (o.signal.aborted || !ctx.loopReady) {
+        chat = o.signal.aborted ? stopLoop(o, chat, "user") : stopLoop(o, chat, "error", t.loop.skillMissing);
         break;
       }
       await singleTurn(o, turn, ctx);
@@ -434,7 +483,9 @@ async function driveLoop(o: SendOptions, start: Chat, resumed = false): Promise<
 /** Fa ripartire un loop: Riprendi dell'utente o ripresa all'avvio. Raggiunto il limite, concede altri giri. */
 export function resumeLoop(o: Omit<SendOptions, "text">): Promise<Chat> {
   const loop = o.chat.loop!;
-  const limit = loop.turns >= loop.limit ? loop.turns + (o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS) : loop.limit;
+  if (loop.status === "done") return Promise.resolve(o.chat);
+  const limit = loopAllowed(o) && loop.status === "paused" && loop.turns >= loop.limit
+    ? loop.turns + (o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS) : loop.limit;
   const chat: Chat = { ...o.chat, loop: { ...loop, limit, status: "running", reason: undefined, error: undefined } };
   o.onUpdate(chat);
   return driveLoop({ ...o, chat, text: "" }, chat, true);

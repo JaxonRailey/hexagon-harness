@@ -36,7 +36,9 @@ export const itPrompt = {
     `Stai eseguendo un loop agentico con la skill «${skill}». Obiettivo: ${goal}\n\n` +
     "Dopo ogni risposta Hexagon ti rilancia da solo. I messaggi vecchi possono essere riassunti e il lavoro può interrompersi: " +
     "conserva l'avanzamento come indica la skill e riprendi da lì. " +
-    "Quando l'obiettivo è raggiunto, o non puoi proseguire, chiama loop_finish.\n\n" +
+    "Il loop è già attivo, salta le istruzioni di avvio. Prima di ripetere un'azione interrotta controllane gli effetti. " +
+    "A ogni giro fai un passo concreto e indica cosa hai verificato e cosa resta. Se un tentativo fallisce, usa il risultato per cambiare approccio. " +
+    "Quando l'obiettivo è raggiunto o non puoi proseguire, chiama loop_finish indicando l'esito, le prove e gli eventuali ostacoli.\n\n" +
     `### Istruzioni della skill\n${body}`,
   today: (date: string) => `Data di oggi: ${date}.`,
   agentArea: (areas: string) =>

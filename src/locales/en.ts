@@ -648,9 +648,11 @@ export const en: Locale = {
     next: (turn: number) => `Loop continues: round ${turn}.`,
     retrying: (seconds: number) => `Temporary error: the loop retries in ${seconds} seconds.`,
     skillMissing: "The loop's skill is no longer available in this chat.",
+    unavailable: "To resume the loop, use Build mode with a single agent.",
+    pausedTitle: (chat: string) => `Loop paused: ${chat}`,
     running: (turn: number, limit: number) => `Loop · round ${turn} of ${limit}`,
     stopped: (turn: number) => `Loop stopped at round ${turn}`,
-    reason: { user: "Stopped by you.", limit: "Round limit reached.", error: "Stopped because of an error." },
+    reason: { user: "Stopped by you.", limit: "Round limit reached.", error: "Stopped because of an error.", stalled: "Three identical replies without tool use. Check the goal before resuming." },
     resume: "Resume",
   },
   notify: {

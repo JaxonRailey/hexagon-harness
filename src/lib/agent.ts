@@ -260,6 +260,7 @@ export interface TurnOptions {
   /** Structured Outputs: la risposta finale segue lo JSON Schema. */
   responseFormat?: Record<string, unknown>;
   onUpdate(messages: ChatMessage[]): void;
+  onLoopChange?(): Promise<void>;
   /** Richiamo da inviare se il turno si chiude con codice non verificato; null = niente da dire. */
   verify?(): Promise<string | null>;
   /** Errore che ha fermato il turno, così com'è (la riga di comando ne stampa la risposta originale). */
@@ -426,6 +427,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         if (produced?.length) result.images = produced;
         delete result.running;
         publish();
+        if (!error && (call.name === "loop_start" || call.name === "loop_finish")) await o.onLoopChange?.();
       }
       if (step === maxSteps - 1) {
         reply.error = t.prompt.stepLimit;

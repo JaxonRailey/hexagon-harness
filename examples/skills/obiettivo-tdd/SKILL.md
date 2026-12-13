@@ -6,11 +6,11 @@ loop: true
 
 # Obiettivo guidato dai test
 
-Dopo aver letto queste istruzioni chiama `loop_start` con l'obiettivo dell'utente.
+Chiama `loop_start` con l'obiettivo dell'utente solo se il loop non è già attivo.
 
 ## Avanzamento
 
-Tieni lo stato in `.hexagon/obiettivo.md`, nella cartella di lavoro: elenco dei compiti, compito in corso e comando dei test. A ogni giro leggi prima questo file: è l'unica memoria sicura, perché il lavoro può interrompersi e riprendere in qualsiasi momento.
+Tieni lo stato in `.hexagon/obiettivo.md` nella cartella di lavoro. Annota l'obiettivo, i compiti, il comando dei test, l'ultimo esito, i tentativi sul compito corrente e il prossimo passo. A ogni giro leggi prima questo file. Se riguarda un altro obiettivo, chiedi come procedere prima di sostituirlo. Dopo un'interruzione confronta lo stato con i file del progetto prima di ripetere una modifica.
 
 ## Primo giro
 

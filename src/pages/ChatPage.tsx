@@ -634,7 +634,7 @@ export function ChatPage() {
         onUpdate(raw) {
           const c = withApproval(raw);
           app.updateChat(c);
-          if (!savedOnce) {
+          if (!savedOnce && !resume) {
             savedOnce = true;
             void saveChat(c).then(app.reloadChats);
           }
@@ -659,7 +659,9 @@ export function ChatPage() {
       if (!controller.signal.aborted) {
         const reply = [...saved.messages].reverse().find((m) => m.role === "assistant");
         const name = saved.title || t.chat.untitled;
-        if (reply?.error) void notifyIfAway(t.notify.errorTitle(name), reply.error, "done");
+        if (saved.loop?.status === "paused" && (resume || saved.loop !== base.loop)) {
+          void notifyIfAway(t.loop.pausedTitle(name), saved.loop.error ?? t.loop.reason[saved.loop.reason ?? "error"], "done");
+        } else if (reply?.error) void notifyIfAway(t.notify.errorTitle(name), reply.error, "done");
         else void notifyIfAway(t.notify.doneTitle(name), reply?.content || t.notify.noText, "done");
       }
     } catch (e) {

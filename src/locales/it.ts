@@ -647,9 +647,11 @@ export const it = {
     next: (turn: number) => `Continua il loop: giro ${turn}.`,
     retrying: (seconds: number) => `Errore temporaneo: il loop riprova tra ${seconds} secondi.`,
     skillMissing: "La skill del loop non è più disponibile in questa chat.",
+    unavailable: "Per riprendere il loop, usa la modalità Build con un solo agente.",
+    pausedTitle: (chat: string) => `Loop in pausa: ${chat}`,
     running: (turn: number, limit: number) => `Loop · giro ${turn} di ${limit}`,
     stopped: (turn: number) => `Loop fermo al giro ${turn}`,
-    reason: { user: "Fermato da te.", limit: "Limite di giri raggiunto.", error: "Si è fermato per un errore." },
+    reason: { user: "Fermato da te.", limit: "Limite di giri raggiunto.", error: "Si è fermato per un errore.", stalled: "Tre risposte identiche senza usare strumenti. Controlla l'obiettivo prima di riprendere." },
     resume: "Riprendi",
   },
   notify: {
