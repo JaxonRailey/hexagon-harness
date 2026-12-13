@@ -4,6 +4,9 @@ import { ComposerSuggest, type SuggestItem } from "../components/ComposerSuggest
 import { Dropdown } from "../components/Dropdown";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
+import { LoopPlan } from "../components/LoopPlan";
+import { LimitPreview, LoopLimits } from "../components/LoopLimits";
+import { changeActiveBudget, loopPausing } from "../lib/budgetMeter";
 import { MemoryChanges } from "../components/MemoryChanges";
 import { WaitingRow } from "../components/LiveText";
 import { MessageItem } from "../components/MessageItem";
@@ -167,6 +170,7 @@ export function ChatPage() {
   const model = normalizeRef(chat.model || assistant?.model || space?.model || config.defaultModel || models[0]?.ref || "", models);
   const target = resolveModel(model, config, models);
   const busy = running.has(chat.id) || compacting;
+  const pausing = busy && chat.loop?.status === "running" && loopPausing(chat.id);
   const configured = hasProvider(config);
   const mode = chatMode(chat, config);
   const ctxWindow = models.find((m) => m.ref === model)?.context ?? config.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
@@ -629,7 +633,7 @@ export function ChatPage() {
         space,
         skills,
         mcpNames: mcp.names(),
-        confirm: chatConfirm(chatId, controller.signal),
+        confirm: (req, signal) => chatConfirm(chatId, signal ?? controller.signal)(req),
         signal: controller.signal,
         onUpdate(raw) {
           const c = withApproval(raw);
@@ -884,7 +888,7 @@ export function ChatPage() {
                 const summary = endsTurn && !(busy && last) ? turnSummary(chat, endsTurn) : null;
                 const withSummary = !!summary && hasWork(summary);
                 // Rigenera solo sull'ultima risposta; le esecuzioni delle attività pianificate non si rifanno.
-                const regenerable = !!endsTurn && endsTurn === lastTurn?.id && !lastTurn.task && !busy;
+                const regenerable = !!endsTurn && endsTurn === lastTurn?.id && !lastTurn.task && !lastTurn.loop && !busy;
                 const editable = m.role === "user" && !m.task && !m.loop && !busy;
                 return (
                   <Fragment key={m.id}>
@@ -913,6 +917,7 @@ export function ChatPage() {
                         onCancel: () => app.stop(chat.id),
                       } : undefined}
                     />
+                    {m.finalPlan && <LoopPlan tasks={m.finalPlan} />}
                     {m.goalReview && (
                       <div className={`banner ${m.goalReview.outcome === "verified" ? "banner-info" : "banner-warn"}`}>
                         <strong>{t.loop.verdict[m.goalReview.outcome]}</strong>
@@ -961,17 +966,29 @@ export function ChatPage() {
           </div>
         )}
         {chat.loop && chat.loop.status !== "done" && (
-          <div className="banner banner-info loop-bar">
+          <div className={`banner loop-bar ${chat.loop.reason === "budget" || chat.loop.reason === "stalled" || chat.loop.watch?.warning ? "banner-warn" : "banner-info"}`}>
             <Icon name="refresh" size={14} className={chat.loop.status === "running" ? "spin" : undefined} />
             <span className="grow">
               <strong>{chat.loop.status === "running" ? t.loop.running(chat.loop.turns, chat.loop.limit) : t.loop.stopped(chat.loop.turns)}</strong>
-              {" · "}{chat.loop.reason ? chat.loop.error ?? t.loop.reason[chat.loop.reason] : chat.loop.goal}
+              {" · "}{pausing ? <span role="status">{t.loop.pausing}</span> : chat.loop.reason ? chat.loop.error ?? t.loop.reason[chat.loop.reason] : chat.loop.goal}
+              {chat.loop.status === "running" && chat.loop.watch?.warning && <span role="status"> · {t.loop.stallWarning}</span>}
             </span>
             {chat.loop.status === "paused" && (
               <button className="btn btn-small" disabled={busy || !target} onClick={() => void runOn(chat, "", [], [], true)}>{t.loop.resume}</button>
             )}
+            {chat.loop.plan && <LoopPlan key={chat.loop.startId} tasks={chat.loop.plan} />}
+            {chat.loop.budget && <LoopLimits key={chat.id} id={chat.id} budget={chat.loop.budget}
+              running={chat.loop.status === "running"} ceiling={config.loopBudget} save={pausing ? undefined : limits => {
+                if (!changeActiveBudget(chat.id, limits) && !busy && chat.loop?.budget) {
+                  update({ loop: { ...chat.loop, budget: { ...chat.loop.budget, limits } } });
+                }
+              }} />}
           </div>
         )}
+        {chat.loop?.status === "done" && chat.loop.budget && chat.loop.startId === chat.messages.findLast(m => m.role === "user" && !m.loop)?.id &&
+          <div className="banner banner-info"><LoopLimits id={chat.id} running={false} budget={chat.loop.budget} /></div>}
+        {!busy && input && on.skills && mode === "build" && !(chat.multi && on.multiAgent) && eff.skills.some(s => s.loop) &&
+          <LimitPreview text={input} ceiling={config.loopBudget} />}
         <div className="composer-wrap">
           {panel === "params" && on.params && (
             <Offcanvas title={t.params.title} icon="sliders" onClose={closePanel}>
@@ -1163,7 +1180,7 @@ export function ChatPage() {
                 </button>
               )}
               {running.has(chat.id) ? (
-                <button className="send-btn send-stop" title={t.chat.stop} onClick={() => app.stop(chat.id)}>
+                <button className="send-btn send-stop" disabled={pausing} title={chat.loop?.status === "running" ? t.loop.pause : t.chat.stop} onClick={() => app.stop(chat.id)}>
                   <Icon name="stop" size={16} />
                 </button>
               ) : (

@@ -1,6 +1,6 @@
 import { t, pick } from "../i18n";
 import type { Chat, ChatMessage, ChatSummaryBlock, ProviderConfig } from "../types";
-import { streamChat } from "./llm";
+import { budgetStream, type BudgetMeter } from "./budgetMeter";
 
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
 /** Oltre questa soglia la conversazione viene compattata prima del prossimo invio. */
@@ -48,7 +48,7 @@ function transcript(messages: ChatMessage[]): string {
 const SUMMARY_PROMPT = t.prompt.summary;
 
 /** Riassume i messaggi più vecchi; quelli recenti restano interi. */
-export async function compactChat(chat: Chat, provider: ProviderConfig, model: string, signal?: AbortSignal): Promise<Chat> {
+export async function compactChat(chat: Chat, provider: ProviderConfig, model: string, signal?: AbortSignal, meter?: BudgetMeter): Promise<Chat> {
   const boundary = compactBoundary(chat.messages);
   if (boundary < 0) throw new Error(t.chat.compactTooShort);
   const start = chat.summary ? chat.messages.findIndex((m) => m.id === chat.summary!.upToId) + 1 : 0;
@@ -56,7 +56,7 @@ export async function compactChat(chat: Chat, provider: ProviderConfig, model: s
 
   const previous = chat.summary ? t.prompt.summaryPrevious(chat.summary.text) : "";
   let text = "";
-  for await (const delta of streamChat(
+  for await (const delta of budgetStream(
     provider,
     {
       model,
@@ -66,6 +66,7 @@ export async function compactChat(chat: Chat, provider: ProviderConfig, model: s
       ],
     },
     signal,
+    meter,
   )) {
     if (delta.content) text += delta.content;
   }

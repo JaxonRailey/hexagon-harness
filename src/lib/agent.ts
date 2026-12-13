@@ -4,30 +4,17 @@ import { sourcesPrompt } from "./knowledge";
 import { loadImages } from "./images";
 import { promptItems } from "./memory";
 import { AUTO_COMPACT_AT } from "./context";
-import { contextOverflow, isTemporary, ProviderError, streamChat, type ApiMessage, type ContentPart, type ProviderUsage } from "./llm";
+import { contextOverflow, isTemporary, ProviderError, type ApiMessage, type ContentPart, type ProviderUsage } from "./llm";
+import { budgetStream, type BudgetMeter } from "./budgetMeter";
 import { skillsPrompt } from "./skills";
 import { StallDetector } from "./stall";
+import type { ToolObservation } from "./loopStall";
 import { COORDINATOR_PROMPT } from "./multiagent";
 import { DEFAULT_MAX_STEPS, newId } from "./storage";
 import type { Toolbox, ToolContext } from "./tools";
 
-/** Stima approssimativa (circa 4 caratteri per token) quando il provider non comunica l'uso. */
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
-}
-
-/** Token stimati di una richiesta: le immagini contano un valore fisso, non i caratteri del base64. */
-export function estimateRequest(request: ApiMessage[]): number {
-  let images = 0;
-  const text = JSON.stringify(request, (key, value) => {
-    if (key === "url" && typeof value === "string" && value.startsWith("data:")) {
-      images++;
-      return "";
-    }
-    return value;
-  });
-  return estimateTokens(text) + images * 1000;
-}
+import { estimateRequest, estimateTokens } from "./tokens";
+export { estimateRequest, estimateTokens } from "./tokens";
 
 /** Immagini degli strumenti inviate al modello a ogni passaggio: solo le ultime, le altre pesano e basta. */
 export const MAX_TOOL_IMAGES = 4;
@@ -261,6 +248,9 @@ export interface TurnOptions {
   responseFormat?: Record<string, unknown>;
   onUpdate(messages: ChatMessage[]): void;
   onLoopChange?(): Promise<void>;
+  observeTool?(event: ToolObservation): { note?: string; pause?: boolean; persist?: boolean } | undefined;
+  planContext?: string;
+  meter?: BudgetMeter;
   loopPaused?(): boolean;
   /** Richiamo da inviare se il turno si chiude con codice non verificato; null = niente da dire. */
   verify?(): Promise<string | null>;
@@ -287,14 +277,17 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
   let last: ChatMessage | undefined;
   // Il modello ha rifiutato le immagini degli strumenti: per il resto del turno non si mandano.
   let noToolImages = false;
-  const stall = new StallDetector();
+  let stall = new StallDetector();
+  let observedTokens = 0;
+  let stalled = false;
   const forgotten = new Set<string>();
   // Tetto (in token stimati) imparato dal provider quando dice che la richiesta non ci sta.
   let ceiling = Infinity;
 
   // Fonti della knowledge in coda alla richiesta dell'utente: nel system prompt annullerebbero la cache di tutta la chat.
-  const asked = o.sources.length ? o.history.findLastIndex((m) => m.role === "user") : -1;
-  const withSources = (m: ChatMessage, i: number) => (i === asked ? { ...m, content: `${m.content}\n\n${sourcesPrompt(o.sources)}` } : m);
+  const extra = [o.sources.length ? sourcesPrompt(o.sources) : "", o.planContext].filter(Boolean).join("\n\n");
+  const asked = extra ? o.history.findLastIndex((m) => m.role === "user") : -1;
+  const withSources = (m: ChatMessage, i: number) => (i === asked ? { ...m, content: `${m.content}\n\n${extra}` } : m);
 
   const buildRequest = async (reply: ChatMessage) => {
     const toolRefs = messages.flatMap((m) => (m.role === "tool" ? m.images ?? [] : []));
@@ -318,6 +311,8 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
   try {
     const maxSteps = o.maxSteps ?? DEFAULT_MAX_STEPS;
     for (let step = 0; step < maxSteps; step++) {
+      if (o.meter?.pausing || (finished && o.meter?.exhausted())) break;
+      o.meter?.check();
       const reply: ChatMessage = { id: newId(), role: "assistant", content: "", model: o.model, createdAt: Date.now() };
       messages.push(reply);
       last = reply;
@@ -331,7 +326,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
       const replies = async function* () {
         for (let tries = 0; ; tries++) {
           try {
-            return yield* streamChat(o.provider, body(), o.signal);
+            return yield* budgetStream(o.provider, body(), o.signal, o.meter);
           } catch (e) {
             if (!(e instanceof ProviderError) || (e.status !== 400 && e.status !== 413 && e.status !== 422) || tries >= 3) throw e;
             const overflow = contextOverflow(e.raw || e.message);
@@ -386,6 +381,12 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
 
       const toolCalls = [...calls.values()].filter((c) => c.name);
       toolCalls.forEach((c) => (c.id ||= `call_${newId()}`));
+      if (o.meter?.pausing) {
+        // Non lasciare chiamate fantasma nella cronologia o nel riepilogo.
+        delete reply.toolCalls;
+        if (o.responseFormat && reply.content) reply.structured = true;
+        break;
+      }
       if (!toolCalls.length) {
         delete reply.toolCalls;
         // Una volta per turno, e solo se resta un passaggio. Con uno schema la risposta è già quella finale.
@@ -401,8 +402,11 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         break;
       }
       reply.toolCalls = toolCalls;
+      let executed = 0;
 
       for (const call of toolCalls) {
+        if (o.meter?.pausing) break;
+        if (!finished) o.meter?.check();
         if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
         // Il messaggio esiste già durante l'esecuzione, così l'output dei comandi si vede mentre arriva.
         const result: ChatMessage = {
@@ -420,6 +424,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
           ? { output: t.prompt.loopClosed, error: true }
           : await o.toolbox.run(call.name, call.arguments, {
               signal: o.signal,
+              finishCommand: o.meter?.running,
               onProgress(text) {
                 result.content = text;
                 publish();
@@ -428,6 +433,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         const { output, error, images: produced, commandStatus, writtenPath, goalReview, reviewUsage } = run;
         if (commandStatus) result.commandStatus = commandStatus;
         if (writtenPath) result.writtenPath = writtenPath;
+        if (run.finalPlan) result.finalPlan = run.finalPlan;
         if (reviewUsage) {
           usage.input += reviewUsage.input;
           usage.output += reviewUsage.output;
@@ -439,14 +445,31 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
           finished = goalReview.outcome !== "revise" || !!o.loopPaused?.();
           if (finished) tools = [];
         }
-        const note = stall.check(call.name, call.arguments, output, error);
+        const total = usage.input + usage.output;
+        const observation = finished ? undefined : o.observeTool?.({
+          call, output, error, commandStatus, writtenPath, tokens: total - observedTokens,
+        });
+        observedTokens = total;
+        stalled = !!observation?.pause;
+        if (!error && !goalReview && (call.name === "loop_task" || call.name === "loop_start")) stall = new StallDetector();
+        const note = observation?.note ?? stall.check(call.name, call.arguments, output, error);
         result.content = note ? `${output}\n\n${t.prompt.hexagonNote(note)}` : output;
         result.error = error ? output : undefined;
         if (produced?.length) result.images = produced;
         delete result.running;
+        executed++;
         publish();
-        if (!error && (call.name === "loop_start" || call.name === "loop_finish")) await o.onLoopChange?.();
+        if (!error && (observation?.persist || ["loop_start", "loop_extend", "loop_task", "loop_finish", "loop_note"].includes(call.name))) {
+          await o.onLoopChange?.();
+        }
+        if (o.meter?.pausing) break;
         if (o.signal.aborted) throw new DOMException(t.prompt.aborted, "AbortError");
+        if (stalled) break;
+      }
+      if (stalled || o.meter?.pausing) {
+        if (executed) reply.toolCalls = toolCalls.slice(0, executed);
+        else delete reply.toolCalls;
+        break;
       }
       if (finished && (o.loopPaused?.() || step === maxSteps - 1)) break;
       if (step === maxSteps - 1) {
@@ -458,7 +481,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
     const aborted = o.signal.aborted || (e instanceof DOMException && e.name === "AbortError");
     o.onError?.(e);
     if (last) {
-      last.error = aborted ? t.prompt.generationStopped : e instanceof Error ? e.message : String(e);
+      last.error = o.meter?.stopped ? t.budget.stop[o.meter.stopped] : aborted ? t.prompt.generationStopped : e instanceof Error ? e.message : String(e);
       if (!aborted && isTemporary(e)) last.errorKind = "retry";
     }
   }

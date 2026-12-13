@@ -57,6 +57,7 @@ export interface AppConfig {
   maxSteps?: number;
   /** Giri massimi di un loop prima di fermarsi. Assente = 50. */
   maxLoopTurns?: number;
+  loopBudget?: BudgetLimits;
   /** Funzionalità accese o spente dalle Impostazioni. Assente = attiva (vedi `features`). */
   features?: Partial<Features>;
   /** Parametri di generazione per tutte le chat (ogni chat può cambiarli). */
@@ -295,6 +296,7 @@ export interface ChatMessage {
   commandStatus?: "passed" | "failed" | "denied";
   writtenPath?: string;
   goalReview?: GoalReview;
+  finalPlan?: LoopTask[];
   sources?: Source[];
   /** File della cartella allegati con @percorso (messaggi dell'utente). */
   attachments?: Attachment[];
@@ -389,13 +391,53 @@ export interface TokenUsage {
   estimated?: boolean;
 }
 
+/** Appunti di lavoro della singola chat, mai esportati in MEMORY.md. */
+export interface LoopNotes {
+  decisions?: { choice: string; reason: string }[];
+  attempts?: { approach: string; result: string; failed: boolean }[];
+  issues?: { problem: string; solution?: string }[];
+  files?: string[];
+  written?: string[];
+  checks?: { round: number; status: NonNullable<ChatMessage["commandStatus"]> }[];
+  next?: string;
+}
+
+export interface LoopTask {
+  title: string;
+  criteria: string[];
+  dependsOn?: number[];
+  notes?: LoopNotes;
+  /** Una prova per criterio, nell'ordine del piano. */
+  evidence?: string[];
+  review?: GoalReview;
+}
+
 export interface GoalReview {
+  findings?: string[];
   outcome: "verified" | "revise" | "blocked" | "failed" | "unchecked" | "unavailable";
   detail: string;
 }
 
 /** Loop agentico della chat: le istruzioni vengono dalla skill, Hexagon rilancia il modello fino a `loop_finish`. */
+export interface BudgetLimits {
+  tokens?: number;
+  minutes?: number;
+  calls?: number;
+}
+
+export interface LoopBudget {
+  limits: BudgetLimits;
+  calls: number;
+  elapsedMs: number;
+  tokens: number;
+  estimated?: boolean;
+}
+
 export interface ChatLoop {
+  budget?: LoopBudget;
+  /** Finestra di osservazione dello stallo, limitata al compito corrente. */
+  watch?: LoopWatch;
+  plan?: LoopTask[];
   startId?: string;
   revisions?: number;
   review?: GoalReview;
@@ -408,8 +450,19 @@ export interface ChatLoop {
   limit: number;
   status: "running" | "paused" | "done";
   /** Perché è fermo: l'utente, il limite di giri o un errore. */
-  reason?: "user" | "limit" | "error" | "stalled";
+  reason?: "user" | "limit" | "error" | "stalled" | "budget";
   error?: string;
+}
+
+export type StallCause = "failure" | "reversal" | "repeat" | "tokens" | "reply";
+
+export interface LoopWatch {
+  failures?: { command: number; diagnostic: number }[];
+  reads?: number[];
+  edits?: { file: number; from: number; to: number; reversals: number }[];
+  idle?: { steps: number; tokens: number };
+  text?: number[];
+  warning?: StallCause;
 }
 
 export interface Chat {

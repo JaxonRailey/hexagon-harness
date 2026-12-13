@@ -92,18 +92,26 @@ export async function runCommand(
 
 /** Interrompe i comandi avviati dalla chat (pulsante "Ferma comando"). */
 export class CommandControl {
-  private controllers = new Set<AbortController>();
+  private controllers = new Map<AbortSignal, { stop(): void; parent?: AbortSignal }>();
 
   signal(parent?: AbortSignal): AbortSignal {
     const c = new AbortController();
-    this.controllers.add(c);
-    parent?.addEventListener("abort", () => c.abort(), { once: true });
-    c.signal.addEventListener("abort", () => this.controllers.delete(c), { once: true });
+    const stop = () => c.abort();
+    this.controllers.set(c.signal, { stop, parent });
+    parent?.addEventListener("abort", stop, { once: true });
+    c.signal.addEventListener("abort", () => this.release(c.signal), { once: true });
+    if (parent?.aborted) stop();
     return c.signal;
   }
 
+  release(signal: AbortSignal) {
+    const entry = this.controllers.get(signal);
+    entry?.parent?.removeEventListener("abort", entry.stop);
+    this.controllers.delete(signal);
+  }
+
   stopAll() {
-    this.controllers.forEach((c) => c.abort());
+    this.controllers.forEach(entry => entry.stop());
     this.controllers.clear();
   }
 }

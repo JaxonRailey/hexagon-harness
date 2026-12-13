@@ -16,6 +16,7 @@ import { t, pick } from "../i18n";
 import { backend } from "./backend";
 import { clampSidebar } from "./layout";
 import { cleanParams } from "./params";
+import { budgetKeys, validLimit } from "./budget";
 import { ACCENTS, DEFAULT_ACCENT, isAccent, RENAMED_ACCENTS } from "./theme";
 
 export function newId(): string {
@@ -238,6 +239,20 @@ export function validateConfig(raw: unknown): { config: AppConfig; errors: strin
     else config[key] = value as number;
   }
 
+  if (obj.loopBudget !== undefined) {
+    const limits = obj.loopBudget;
+    if (!limits || typeof limits !== "object" || Array.isArray(limits)) {
+      errors.push(pick("Budget del loop non valido.", "Invalid loop budget."));
+    } else {
+      config.loopBudget = {};
+      for (const key of budgetKeys) {
+        const n = (limits as Record<string, unknown>)[key];
+        if (n === undefined) continue;
+        if (validLimit(key, n)) config.loopBudget[key] = n;
+        else errors.push(pick(`Limite non valido: ${key}.`, `Invalid limit: ${key}.`));
+      }
+    }
+  }
   if (obj.features !== undefined) {
     if (typeof obj.features !== "object" || obj.features === null || Array.isArray(obj.features)) {
       errors.push(pick("«features» deve essere un oggetto.", "\"features\" must be an object."));

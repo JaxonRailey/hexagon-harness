@@ -1,4 +1,5 @@
 import { t } from "../../i18n";
+import { loopPausing } from "../budgetMeter";
 import type { AppConfig, Assistant, Chat, ChatSummary, ConfirmRequest, MultiRun, Skill, Space } from "../../types";
 import { autoApproved, liveApproval, withApproval } from "../approval";
 import { AUTO_COMPACT_AT, compactBoundary, compactChat, contextFill, DEFAULT_CONTEXT_WINDOW } from "../context";
@@ -253,7 +254,7 @@ export class TelegramBot {
         const active = this.state.activeChat;
         if (!active || !snap.running.has(active)) return this.reply(chatId, t.telegram.nothingRunning);
         this.deps.stop(active);
-        return this.reply(chatId, t.telegram.stopped);
+        return this.reply(chatId, loopPausing(active) ? t.loop.pausing : t.telegram.stopped);
       }
       case "status":
         return this.reply(chatId, await this.statusText());
@@ -391,7 +392,7 @@ export class TelegramBot {
         space,
         skills: snap.skills,
         mcpNames: mcp.names(),
-        confirm: (req) => this.confirm(tgChat, chat.id, req, controller.signal),
+        confirm: (req, signal) => this.confirm(tgChat, chat.id, req, signal ?? controller.signal),
         signal: controller.signal,
         onUpdate: (raw) => {
           const c = withApproval(raw);
@@ -413,6 +414,10 @@ export class TelegramBot {
       await store.saveChat(saved);
       if (controller.signal.aborted) return;
       const reply = [...saved.messages].reverse().find((m) => m.role === "assistant");
+      if ((saved.loop?.reason === "stalled" || saved.loop?.reason === "budget") && saved.loop !== chat.loop) {
+        await this.reply(tgChat, saved.loop.error ?? t.loop.reason.stalled);
+        return;
+      }
       if (saved.loop?.review && saved.loop !== chat.loop) {
         const { outcome, detail } = saved.loop.review;
         for (const part of toTelegram(`${t.loop.verdict[outcome]}\n${detail}`)) await this.sendHtml(tgChat, part);

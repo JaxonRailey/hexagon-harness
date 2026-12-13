@@ -2,14 +2,19 @@ import type { Chat, GoalReview, ProviderConfig, TokenUsage } from "../types";
 import { t } from "../i18n";
 import { estimateRequest, estimateTokens, withAttachments } from "./agent";
 import { loadImages } from "./images";
-import { streamChat, type ApiMessage, type ProviderUsage } from "./llm";
+import { accepted } from "./loopPlan";
+import type { ApiMessage, ProviderUsage } from "./llm";
+import { budgetStream, type BudgetMeter } from "./budgetMeter";
 import { detectChecks, isCheck, Unverified } from "./verify";
 
 export const MAX_REVISIONS = 3;
 
 interface ReviewOptions {
+  meter?: BudgetMeter;
   chat: Chat;
   summary: string;
+  intermediate: boolean;
+  evidence?: string[];
   provider: ProviderConfig;
   model: string;
   signal: AbortSignal;
@@ -35,7 +40,7 @@ function evidence(chat: Chat, budget: number) {
   let denied = false;
   for (const m of history) {
     for (const call of m.toolCalls ?? []) calls.set(call.id, call.arguments);
-    if (m.role !== "tool" || m.running || m.toolName === "loop_start" || m.toolName === "loop_finish") continue;
+    if (m.role !== "tool" || m.running || m.toolName?.startsWith("loop_")) continue;
     const args = calls.get(m.toolCallId ?? "") ?? "";
     if (m.writtenPath) pending.wrote(m.writtenPath);
     if (m.toolName === "run_command") {
@@ -65,12 +70,19 @@ function evidence(chat: Chat, budget: number) {
     recent, omitted: records.length - recent.length, pending: pending.pending, failures, denied };
 }
 
-export function parseReview(raw: string): GoalReview | undefined {
+export function parseReview(raw: string, count = 0): GoalReview | undefined {
   try {
     const value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"));
     if (!["verified", "revise", "blocked"].includes(value?.outcome) ||
         typeof value.detail !== "string" || !value.detail.trim()) return;
-    return { outcome: value.outcome, detail: value.detail.trim().slice(0, 3000) };
+    const review: GoalReview = { outcome: value.outcome, detail: value.detail.trim().slice(0, 3000) };
+    if (count && review.outcome === "verified") {
+      const findings: unknown[] = value.findings;
+      if (!Array.isArray(findings) || findings.length !== count ||
+          findings.some(item => typeof item !== "string" || !item.trim())) return;
+      review.findings = findings.map(item => String(item).trim().slice(0, 600));
+    }
+    return review;
   } catch { return; }
 }
 
@@ -83,9 +95,14 @@ export async function reviewGoal(o: ReviewOptions): Promise<{ review: GoalReview
     const checks = await detectChecks(o.workspace);
     if (checks.length) return { review: { outcome: "revise", detail: t.loop.missingCheck(checks.join(", ")) } };
   }
+  const plan = o.chat.loop!.plan;
+  const current = plan?.find(task => !accepted(task));
   const messages: ApiMessage[] = [
-    { role: "system", content: t.prompt.goalReview },
+    { role: "system", content: o.intermediate ? t.prompt.taskReview : t.prompt.goalReview },
     { role: "user", content: JSON.stringify({ request, goal: o.chat.loop!.goal, proposal: o.summary,
+      current: current && { title: current.title, criteria: current.criteria, evidence: o.evidence },
+      previous: o.intermediate ? undefined : plan?.filter(accepted).map(({ title, criteria, evidence, review }) =>
+        ({ title, criteria, evidence, verdict: review?.outcome })),
       uncheckedCode: pending, omitted, observations: recent }) },
   ];
   if (images.length) {
@@ -104,7 +121,7 @@ export async function reviewGoal(o: ReviewOptions): Promise<{ review: GoalReview
   let reported: ProviderUsage | undefined;
   let invalid = false;
   try {
-    for await (const delta of streamChat(o.provider, { model: o.model, messages }, o.signal)) {
+    for await (const delta of budgetStream(o.provider, { model: o.model, messages }, o.signal, o.meter)) {
       if (delta.toolCalls?.length || delta.finishReason === "length" || delta.finishReason === "content_filter") invalid = true;
       if (delta.usage) reported = delta.usage;
       raw += delta.content ?? "";
@@ -114,5 +131,5 @@ export async function reviewGoal(o: ReviewOptions): Promise<{ review: GoalReview
     invalid = true;
   }
   const usage = reported ?? { input, output: estimateTokens(raw), estimated: true };
-  return { review: (!invalid && parseReview(raw)) || unavailable, usage };
+  return { review: (!invalid && parseReview(raw, current?.criteria.length)) || unavailable, usage };
 }

@@ -691,6 +691,22 @@ input:focus::placeholder, textarea:focus::placeholder { opacity: .38; }
 .banner-notice { white-space: pre-wrap; }
 .loop-bar { display: flex; align-items: center; gap: 8px; }
 .loop-bar .grow { min-width: 0; overflow-wrap: anywhere; }
+.loop-limits { width: 100%; display: grid; gap: 7px; justify-items: start; font-size: 13px; }
+.loop-limits details, .loop-limits summary { width: 100%; }
+.loop-limits summary { cursor: pointer; }
+.loop-limits details[open] { max-height: 24vh; overflow-y: auto; }
+.limit-fields { display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); gap: 8px; }
+.limit-fields input { min-width: 0; width: 100%; }
+.limit-meter { display: block; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.limit-meter progress { display: block; width: 100%; height: 7px; margin-top: 3px; accent-color: var(--accent); }
+.loop-plan { width: 100%; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.loop-plan summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.loop-plan progress { width: min(26%, 140px); height: 7px; margin-left: 8px; accent-color: var(--accent); vertical-align: middle; }
+.loop-plan > ol { max-height: 32vh; overflow-y: auto; margin: 4px 0; padding: 0 12px 0 28px; }
+.loop-plan > ol > li { border-top: 1px solid var(--border); padding: 10px 0; }
+.loop-plan .markdown { font-size: inherit; margin: 4px 0; }
+.task-notes { margin: 6px 0; border-left: 2px solid var(--accent); padding-left: 10px; }
+.task-notes > div { margin: 8px 0; padding: 6px 10px; border-radius: 6px; background: var(--panel); }
 .loop-step { display: flex; align-items: center; gap: 6px; justify-content: center; }
 
 .context-meter { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; cursor: pointer; font-size: 12px;

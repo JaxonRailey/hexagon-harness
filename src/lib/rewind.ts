@@ -39,6 +39,7 @@ export function truncateAt(chat: Chat, turnId: string): Chat {
   return {
     ...chat,
     messages,
+    loop: chat.loop?.startId && gone.has(chat.loop.startId) ? undefined : chat.loop,
     changes: chat.changes?.filter((c) => !gone.has(c.turnId)),
     memoryChanges: chat.memoryChanges?.filter((c) => !gone.has(c.turnId)),
     snapshots: chat.snapshots?.filter((s) => !gone.has(s.turnId)),

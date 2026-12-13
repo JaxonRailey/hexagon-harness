@@ -6,6 +6,7 @@ import { lang, langChoice, setLangChoice, t, type LangChoice } from "../i18n";
 import { backend, type Backend } from "../lib/backend";
 import { DEFAULT_CONTEXT_WINDOW } from "../lib/context";
 import { ParamsFields } from "../components/ParamsFields";
+import { LimitEditor } from "../components/LoopLimits";
 import { TelegramSection } from "../components/TelegramSection";
 import { UpdateSection } from "../components/UpdateSection";
 import { hasParams } from "../lib/params";
@@ -330,6 +331,12 @@ export function SettingsPage() {
           onSave={(maxSteps) => void app.saveConfig({ ...app.config, maxSteps })} />
         <LimitField label={t.settings.maxLoopTurns} hint={t.settings.maxLoopTurnsHint} value={app.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS}
           onSave={(maxLoopTurns) => void app.saveConfig({ ...app.config, maxLoopTurns })} />
+        <div className="field">
+          <span>{t.budget.title}</span>
+          <span className="small muted">{t.budget.hint} {t.budget.example}</span>
+          <LimitEditor value={app.config.loopBudget} save={loopBudget =>
+            app.saveConfig({ ...app.config, loopBudget: Object.keys(loopBudget).length ? loopBudget : undefined })} />
+        </div>
       </section>}
 
       {show("general") && <UpdateSection />}

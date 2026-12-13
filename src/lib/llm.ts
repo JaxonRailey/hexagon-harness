@@ -224,6 +224,7 @@ export async function* streamChat(
     responseFormat?: Record<string, unknown>;
   },
   signal?: AbortSignal,
+  beforeRetry?: () => Promise<void>,
 ): AsyncGenerator<StreamDelta> {
   const b = await backend();
   const { params, responseFormat, ...rest } = body;
@@ -243,6 +244,7 @@ export async function* streamChat(
     // Alcuni provider non accettano stream_options: si riprova senza (i token saranno stimati).
     delete payload.stream_options;
     delete payload.cache_control;
+    await beforeRetry?.();
     res = await post();
   }
   if (!res.ok) {

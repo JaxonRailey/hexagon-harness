@@ -2,46 +2,61 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConfig, Chat, ChatLoop, Skill } from "../types";
 
 const exits: number[] = [];
+const files = new Map<string, string>();
+let duringCommand: ((signal: AbortSignal) => Promise<void>) | undefined;
+let duringWrite: (() => Promise<void>) | undefined;
 vi.mock("./commands", async orig => ({
   ...(await orig<typeof import("./commands")>()),
-  runCommand: async () => ({ code: exits.shift() ?? 0, output: "test output", timedOut: false, aborted: false }),
+  runCommand: async (_root: string, _command: string, _timeout: number, opts: { signal: AbortSignal }) => {
+    await duringCommand?.(opts.signal);
+    return { code: exits.shift() ?? 0, output: "test output", timedOut: false, aborted: opts.signal.aborted };
+  },
 }));
 vi.mock("./backend", () => ({
   backend: async () => ({ desktop: true, findAgentsMd: async () => [],
     readBytes: async () => new Uint8Array([1, 2, 3]),
-    read: async (_root: string, path: string) => path === "package.json" ? '{"scripts":{"test":"vitest run"}}' : null,
-    write: async () => {}, list: async () => [] }),
+    read: async (_root: string, path: string) => path === "package.json" ? '{"scripts":{"test":"vitest run"}}' : files.get(path) ?? null,
+    write: async (_root: string, path: string, content: string) => { await duringWrite?.(); files.set(path, content); }, list: async () => [] }),
 }));
 
 // Modello finto: ogni passaggio esegue il prossimo elemento del copione.
-type Step = { tool: string; args: Record<string, unknown> } | { text: string } | { fail: Error };
+type Action = { tool: string; args: Record<string, unknown> };
+type Step = Action | { batch: Action[] } | { text: string; tokens?: number } | { fail: Error };
 const steps: Step[] = [];
 const systems: string[] = [];
 const toolNames: string[][] = [];
 const reviews: (string | Error)[] = [];
 const requests: string[] = [];
 const visual: string[] = [];
+const prompts: string[] = [];
 vi.mock("./llm", async (orig) => ({
   ...(await orig<typeof import("./llm")>()),
   async *streamChat(_p: unknown, body: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }) {
-    if (body.messages[0].content === t.prompt.goalReview) {
+    if (body.messages[0].content === t.prompt.goalReview || body.messages[0].content === t.prompt.taskReview) {
       expect(body.tools).toBeUndefined();
       requests.push(String(body.messages[1].content));
       visual.push(JSON.stringify(body.messages.slice(2)));
-      const response = reviews.shift() ?? '{"outcome":"verified","detail":"Riscontro"}';
+      const criteria: string[] = JSON.parse(requests.at(-1)!).current?.criteria ?? [];
+      const response = reviews.shift() ?? JSON.stringify({ outcome: "verified", detail: "Riscontro", findings: criteria.map(c => "Verificato: " + c) });
       if (response instanceof Error) throw response;
       return void (yield { content: response, usage: { input: 800, output: 100 } });
     }
     systems.push(String(body.messages[0].content));
+    prompts.push(JSON.stringify(body.messages));
     toolNames.push((body.tools ?? []).map((t) => t.function.name));
     const step = steps.shift() ?? { text: "Lavoro." };
     if ("fail" in step) throw step.fail;
-    if ("text" in step) return void (yield { content: step.text });
+    if ("text" in step) return void (yield { content: step.text, usage: step.tokens ? { input: step.tokens, output: 0 } : undefined });
+    if ("batch" in step) return void (yield { toolCalls: step.batch.map((a, index) => ({
+      index, id: `c${systems.length}-${index}`, name: a.tool, arguments: JSON.stringify(a.args),
+    })) });
     yield { toolCalls: [{ index: 0, id: `c${systems.length}`, name: step.tool, arguments: JSON.stringify(step.args) }] };
   },
 }));
 
 const { t } = await import("../i18n");
+const { loopPausing } = await import("./budgetMeter");
+const { commandControl } = await import("./commands");
 const { ProviderError } = await import("./llm");
 const { LOOP_RETRY_DELAYS, resumeLoop, sendMessage, sendMultiMessage } = await import("./runner");
 const { parseSkill } = await import("./skills");
@@ -52,8 +67,9 @@ const provider = { id: "p", name: "p", baseUrl: "http://x", apiKey: "" };
 const config: AppConfig = { providers: [], mcpServers: {} };
 const running: ChatLoop = { skill: "tdd", goal: "Finire", turns: 1, limit: 10, status: "running" };
 const chat = (patch: Partial<Chat> = {}): Chat => ({ id: "c", title: "", messages: [], createdAt: 0, updatedAt: 0, workspace: "C:/p", ...patch });
-const start = { tool: "loop_start", args: { skill: "tdd", goal: "Finire" } };
-const finish = { tool: "loop_finish", args: { summary: "fatto" } };
+const lastTask = { title: "Consegna", criteria: ["Tutti i test passano"] };
+const start = { tool: "loop_start", args: { skill: "tdd", goal: "Finire", tasks: [lastTask] } };
+const finish = { tool: "loop_finish", args: { summary: "fatto", evidence: ["npm test superato"] } };
 
 function options(patch: Record<string, unknown> = {}) {
   return {
@@ -63,10 +79,345 @@ function options(patch: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  duringCommand = duringWrite = undefined;
+  files.clear();
   reviews.length = requests.length = exits.length = visual.length = 0;
   steps.length = 0;
+  prompts.length = 0;
   systems.length = 0;
   toolNames.length = 0;
+});
+
+describe("appunti dei compiti", () => {
+  const note = { tool: "loop_note", args: { task: 1, decision: "Cache locale", reason: "Disponibile offline", next: "Verificare sincronizzazione" } };
+  const recall = { tool: "loop_recall", args: { task: 1 } };
+
+  it("salva subito e ripristina gli appunti dopo compattazione e riavvio", async () => {
+    const saved: Chat[] = [];
+    steps.push(start, note, { text: "Pausa" });
+    const paused = await sendMessage(options({ config: { ...config, maxLoopTurns: 1 }, save: async (c: Chat) => void saved.push(c) }));
+    expect(saved[1].messages.at(-1)?.toolName).toBe("loop_note");
+    expect(saved[1].loop?.plan?.[0].notes?.next).toBe(note.args.next);
+    const restored: Chat = JSON.parse(JSON.stringify(paused));
+    restored.summary = { text: "Riassunto senza appunti", upToId: restored.messages.at(-1)!.id, at: 1 };
+    prompts.length = 0;
+    steps.push(recall, finish, { text: "Fine" });
+    const final = await resumeLoop(options({ chat: restored }));
+    expect(prompts[0]).toContain(note.args.next);
+    expect(prompts[0]).toContain(note.args.reason);
+    expect(systems.at(-1)).not.toContain(note.args.reason);
+    expect(final.messages.find(m => m.toolName === "loop_recall")?.content).toContain(note.args.decision);
+    expect(final.messages.at(-2)?.finalPlan?.[0].notes?.decisions?.[0].choice).toBe(note.args.decision);
+    expect(requests[0]).not.toContain(note.args.decision);
+    expect(final.memoryChanges).toBeUndefined();
+    expect(files.size).toBe(0);
+  });
+
+  it("registra automaticamente scritture e controlli, separando i loop nella stessa chat", async () => {
+    steps.push(start, { tool: "write_file", args: { path: "a.ts", content: "x" } },
+      { tool: "run_command", args: { command: "npm test" } }, finish, { text: "Fine" });
+    const first = await sendMessage(options());
+    expect(first.loop?.plan?.[0].notes).toEqual({ written: ["a.ts"], checks: [{ round: 1, status: "passed" }] });
+    steps.push(start, recall, finish, { text: "Fine" });
+    const second = await sendMessage(options({ chat: first }));
+    expect(second.loop?.plan?.[0].notes).toBeUndefined();
+    expect(second.messages.find(m => m.toolName === "loop_recall")?.content).not.toContain("a.ts");
+  });
+
+  it("rispetta la memoria disattivata per chat o nelle impostazioni", async () => {
+    for (const patch of [{ chat: chat({ memory: false }) }, { config: { ...config, features: { memory: false } } }]) {
+      steps.push(start, { tool: "run_command", args: { command: "npm test" } }, finish, { text: "Fine" });
+      const final = await sendMessage(options(patch));
+      expect(final.loop?.plan?.[0].notes).toBeUndefined();
+      expect(toolNames.flat()).not.toContain("loop_note");
+      expect(toolNames.flat()).not.toContain("loop_recall");
+    }
+  });
+
+  it("non permette appunti prima dell'avvio e non li offre in Plan", async () => {
+    steps.push(note, { text: "Fine" });
+    const final = await sendMessage(options());
+    expect(final.messages.at(-2)?.error).toBeTruthy();
+    await sendMessage(options({ chat: chat({ mode: "plan" }) }));
+    expect(toolNames.at(-1)).not.toContain("loop_note");
+  });
+});
+
+describe("pausa al termine dell'operazione", () => {
+  const command = { tool: "run_command", args: { command: "npm test" } };
+  const write = { tool: "write_file", args: { path: "a.ts", content: "const a = 1;" } };
+
+  it.each(["user", "budget"])("aspetta il comando e salva l'esito prima di fermarsi (%s)", async reason => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const saved: Chat[] = [];
+      let commandSignal: AbortSignal | undefined;
+      duringCommand = async signal => {
+        commandSignal = signal;
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      };
+      steps.push(start, { batch: [command, write] }, finish);
+      const job = sendMessage(options({ signal: controller.signal, save: async (chat: Chat) => void saved.push(chat),
+        config: { ...config, loopBudget: { minutes: 0.02 } } }));
+      await vi.advanceTimersByTimeAsync(500);
+      if (reason === "user") controller.abort();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(loopPausing("c")).toBe(true);
+      expect(commandSignal?.aborted).toBe(false);
+      expect(saved.at(-1)?.loop?.status).toBe("running");
+      await vi.advanceTimersByTimeAsync(1500);
+      const paused = await job;
+      expect(paused.loop).toMatchObject({ status: "paused", reason });
+      expect(paused.messages.at(-1)).toMatchObject({ toolName: "run_command", commandStatus: "passed" });
+      expect(paused.messages.at(-1)?.content).toContain("test output");
+      expect(paused.messages.some(m => m.running || m.error)).toBe(false);
+      expect(paused.messages.flatMap(m => m.toolCalls ?? []).map(call => call.name)).toEqual(["loop_start", "run_command"]);
+      expect(saved.at(-1)?.messages).toEqual(paused.messages);
+      expect(files.size).toBe(0);
+      expect(steps).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("completa la scrittura in corso, la registra per Annulla e salta il comando in coda", async () => {
+    const controller = new AbortController();
+    const confirm = vi.fn(async () => true);
+    duringWrite = async () => { controller.abort(); };
+    steps.push(start, { batch: [write, command] });
+    const paused = await sendMessage(options({ confirm, signal: controller.signal }));
+    expect(paused.loop?.reason).toBe("user");
+    expect(files.get("a.ts")).toBe(write.args.content);
+    expect(paused.changes).toMatchObject([{ before: null, after: write.args.content }]);
+    expect(paused.messages.at(-1)?.writtenPath).toBe("a.ts");
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("una conferma ancora pendente non avvia il processo durante la pausa", async () => {
+    const controller = new AbortController();
+    const run = vi.fn(async () => {});
+    duringCommand = run;
+    steps.push(start, command);
+    const paused = await sendMessage(options({ signal: controller.signal, confirm: async () => {
+      controller.abort();
+      return true;
+    } }));
+    expect(paused.loop?.reason).toBe("user");
+    expect(paused.messages.at(-1)?.commandStatus).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("una chiamata API al limite non avvia le scritture proposte dal modello", async () => {
+    const confirm = vi.fn(async () => true);
+    steps.push(start, write, finish);
+    const paused = await sendMessage(options({ confirm, config: { ...config, loopBudget: { calls: 1 } } }));
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "budget", budget: { calls: 1 } });
+    expect(paused.messages.at(-1)?.toolCalls).toBeUndefined();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(files.size).toBe(0);
+    expect(steps).toHaveLength(1);
+  });
+
+  it("Ferma comando rimane disponibile durante la pausa richiesta", async () => {
+    const controller = new AbortController();
+    duringCommand = async () => { controller.abort(); commandControl.stopAll(); };
+    steps.push(start, command);
+    const paused = await sendMessage(options({ signal: controller.signal }));
+    expect(paused.messages.at(-1)?.commandStatus).toBe("failed");
+    expect(paused.loop?.reason).toBe("user");
+  });
+});
+
+describe("limiti del loop", () => {
+  it("applica il prompt alla sola esecuzione e non rinnova le chiamate con Riprendi", async () => {
+    steps.push(start, { text: "Ok", tokens: 110 }, { text: "Nuovo", tokens: 100 });
+    const paused = await sendMessage(options({ text: "Massimo 2 chiamate API", config: { ...config, loopBudget: { calls: 10 } } }));
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "budget", budget: { calls: 2, tokens: 210, limits: { calls: 2 } } });
+    const count = systems.length;
+    const again = await resumeLoop(options({ chat: paused }));
+    expect(again.loop?.reason).toBe("budget");
+    expect(systems).toHaveLength(count);
+  });
+
+  it("blocca richieste troppo grandi prima di inviarle", async () => {
+    steps.push(start, { text: "Non deve partire" });
+    const final = await sendMessage(options({ config: { ...config, loopBudget: { tokens: 5 } } }));
+    expect(final.loop).toMatchObject({ status: "paused", reason: "budget", error: t.budget.stop.tokens, budget: { calls: 0 } });
+    expect(steps).toHaveLength(1);
+  });
+
+  it("conta anche il verificatore e non chiede altro se la verifica usa l'ultima chiamata", async () => {
+    steps.push(start, finish, { text: "Non deve partire" });
+    const final = await sendMessage(options({ config: { ...config, loopBudget: { calls: 2 } } }));
+    expect(final.loop).toMatchObject({ status: "done", budget: { calls: 2, estimated: true } });
+    expect(final.loop!.budget!.tokens).toBeGreaterThan(900);
+    expect(steps).toHaveLength(1);
+  });
+
+  it("interrompe l'attesa dopo un errore temporaneo quando finisce il tempo", async () => {
+    vi.useFakeTimers();
+    try {
+      steps.push(start, { fail: new TypeError("offline") }, { text: "Non deve partire" });
+      const job = sendMessage(options({ config: { ...config, loopBudget: { minutes: 0.1 } } }));
+      await vi.advanceTimersByTimeAsync(6000);
+      expect((await job).loop).toMatchObject({ status: "paused", reason: "budget", error: t.budget.stop.minutes });
+      expect(steps).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("stallo e ripresa del loop", () => {
+  const read = { tool: "read_file", args: { path: "package.json" } };
+  const check = { tool: "run_command", args: { command: "npm test" } };
+
+  it("ferma le modifiche inverse su disco lasciando tutti i cambiamenti annullabili", async () => {
+    files.set("a.ts", "A");
+    steps.push(start);
+    for (const old of "ABABA") {
+      steps.push({ tool: "edit_file", args: { path: "a.ts", old_text: old, new_text: old === "A" ? "B" : "A" } });
+    }
+    const paused = await sendMessage(options());
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "stalled", error: t.loop.stall.reversal });
+    expect(paused.changes?.map(c => c.after)).toEqual(["B", "A", "B", "A", "B"]);
+    expect(files.get("a.ts")).toBe("B");
+    expect(paused.messages.filter(m => m.toolName === "edit_file")[2].content).toContain(t.prompt.stallStrategy.reversal);
+  });
+
+  it("avvisa nel risultato e mette in pausa prima di eseguire le azioni successive dello stesso gruppo", async () => {
+    const saved: Chat[] = [];
+    const confirm = vi.fn(async () => true);
+    exits.push(1, 1, 1, 1, 1, 1);
+    steps.push(start, check, check, check, check, check, { batch: [check, { tool: "write_file", args: { path: "x", content: "x" } }] });
+    const paused = await sendMessage(options({ confirm, save: async (c: Chat) => void saved.push(c) }));
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "stalled", error: t.loop.stall.failure, turns: 1 });
+    expect(paused.messages.filter(m => m.role === "user")).toHaveLength(1);
+    expect(paused.messages.filter(m => m.toolName === "run_command")[2].content).toContain(t.prompt.stallStrategy.failure);
+    expect(confirm).toHaveBeenCalledTimes(6);
+    expect(saved.at(-1)?.loop).toEqual(paused.loop);
+    expect(saved.at(-1)?.messages.findLast(m => m.role === "assistant")?.usage?.input).toBeGreaterThan(0);
+    expect(saved.at(-1)?.messages.at(-1)?.running).toBeFalsy();
+  });
+
+  it("conserva i contatori tra giri e riavvio, Riprendi dopo lo stallo li azzera", async () => {
+    const saved: Chat[] = [];
+    steps.push(start);
+    for (let i = 0; i < 6; i++) steps.push(read, { text: "Controllo" });
+    const paused = await sendMessage(options({ save: async (c: Chat) => void saved.push(c) }));
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "stalled", error: t.loop.stall.repeat, turns: 6 });
+    const running = saved.find(c => c.loop?.status === "running" && c.loop.watch?.reads?.length === 5);
+    expect(running).toBeDefined();
+    steps.length = 0;
+    steps.push(read);
+    const restored = await resumeLoop(options({ chat: JSON.parse(JSON.stringify(running)) }));
+    expect(restored.loop?.reason).toBe("stalled");
+    steps.push(read, finish, { text: "Fine" });
+    const final = await resumeLoop(options({ chat: restored }));
+    expect(final.loop?.status).toBe("done");
+    expect(final.loop?.plan?.[0].review?.outcome).toBe("verified");
+  });
+
+  it("un compito accettato consente di ripetere i controlli in quello successivo", async () => {
+    const tasks = [{ title: "Lettura", criteria: ["File presente"] }, lastTask];
+    steps.push({ ...start, args: { ...start.args, tasks } }, read, read, read, read, read,
+      { tool: "loop_task", args: { task: 1, evidence: ["Letto package.json"] } }, read, read, finish, { text: "Fine" });
+    const final = await sendMessage(options());
+    expect(final.loop?.plan?.map(task => task.review?.outcome)).toEqual(["verified", "verified"]);
+  });
+
+  it("avvisa prima di fermare i giri costosi con soli aggiornamenti brevi", async () => {
+    steps.push(start, { text: "Inizio" });
+    for (let i = 0; i < 5; i++) steps.push({ text: "Avanzamento " + i, tokens: 15000 });
+    const paused = await sendMessage(options({ contextWindow: 100000 }));
+    expect(paused.loop).toMatchObject({ status: "paused", reason: "stalled", error: t.loop.stall.tokens });
+    expect(prompts.at(-1)).toContain(t.prompt.stallStrategy.tokens);
+    expect(paused.messages.filter(m => m.role === "user")).toHaveLength(6);
+  });
+});
+
+describe("piano del loop", () => {
+  const first = { title: "Accesso", criteria: ["Accetta credenziali valide", "Rifiuta credenziali errate"] };
+  const multi = { ...start, args: { ...start.args, tasks: [first, lastTask] } };
+  const submit = { tool: "loop_task", args: { task: 1, evidence: ["Accesso riuscito", "Errore 401"] } };
+
+  it("una verifica incompleta non fa avanzare il piano", async () => {
+    reviews.push('{"outcome":"verified","detail":"ok","findings":["Solo il primo"]}');
+    steps.push(multi, submit);
+    const final = await sendMessage(options());
+    expect(final.loop?.status).toBe("paused");
+    expect(final.loop?.plan?.[0].review?.outcome).toBe("unavailable");
+    expect(final.loop?.plan?.[1].review).toBeUndefined();
+  });
+
+  it("verifica ogni compito e conserva il piano nella cronologia finale", async () => {
+    steps.push(multi, submit, finish, { text: "Ok" });
+    const final = await sendMessage(options());
+    expect(requests).toHaveLength(2);
+    expect(JSON.parse(requests[0]).current).toEqual({ ...first, evidence: submit.args.evidence });
+    expect(JSON.parse(requests[1]).previous).toEqual([{ ...first, evidence: submit.args.evidence, verdict: "verified" }]);
+    expect(final.loop?.plan?.map(task => task.review?.outcome)).toEqual(["verified", "verified"]);
+    expect(final.messages.at(-2)?.finalPlan).toEqual(final.loop?.plan);
+    expect(final.messages.at(-1)?.usage?.input).toBeGreaterThanOrEqual(1600);
+  });
+
+  it("impedisce i salti, le chiusure anticipate e le prove mancanti", async () => {
+    steps.push(multi, finish, { ...submit, args: { ...submit.args, task: 2 } },
+      { ...submit, args: { task: 1, evidence: ["una"] } }, submit, submit,
+      { ...finish, args: { summary: "ok" } }, finish, { text: "Ok" });
+    const final = await sendMessage(options());
+    expect(final.messages.filter(m => m.role === "tool" && m.error)).toHaveLength(5);
+    expect(requests).toHaveLength(2);
+    expect(final.loop?.review?.outcome).toBe("verified");
+  });
+
+  it("rifiuta piani vuoti, duplicati o privi di criteri e ignora stati inventati", async () => {
+    for (const tasks of [[], [first, first], [{ ...first, criteria: [] }], [{ ...first, criteria: [" "] }]]) {
+      steps.push({ ...start, args: { ...start.args, tasks } });
+    }
+    const forged = { ...lastTask, review: { outcome: "verified" }, evidence: ["falso"] };
+    steps.push({ ...start, args: { ...start.args, tasks: [forged] } }, { text: "Ok" });
+    const final = await sendMessage(options({ config: { ...config, maxLoopTurns: 1 } }));
+    expect(final.messages.filter(m => m.role === "tool" && m.error)).toHaveLength(4);
+    expect(final.loop?.plan).toEqual([lastTask]);
+  });
+
+  it("riprende dal compito corretto dopo una correzione e un salvataggio", async () => {
+    const saved: Chat[] = [];
+    reviews.push('{"outcome":"revise","detail":"Verificare il rifiuto"}');
+    steps.push(multi, submit, submit, { text: "Avanti" });
+    const paused = await sendMessage(options({ config: { ...config, maxLoopTurns: 1 }, save: async (c: Chat) => void saved.push(c) }));
+    expect(saved[1].loop?.plan?.[0].review?.outcome).toBe("revise");
+    expect(saved[2].loop?.plan?.[0].review?.outcome).toBe("verified");
+    expect(paused.loop).toMatchObject({ status: "paused", revisions: 0 });
+    prompts.length = 0;
+    steps.push(finish, { text: "Fine" });
+    const final = await resumeLoop(options({ chat: JSON.parse(JSON.stringify(paused)) }));
+    expect(prompts[0]).toContain(t.prompt.planState);
+    expect(final.loop?.plan?.[0].evidence).toEqual(submit.args.evidence);
+    expect(final.loop?.status).toBe("done");
+  });
+
+  it("aggiunge compiti senza modificare quelli accettati", async () => {
+    const extra = { title: "Manuale", criteria: ["Istruzioni aggiornate"] };
+    steps.push(multi, submit, { tool: "loop_extend", args: { tasks: [extra] } },
+      { tool: "loop_task", args: { task: 2, evidence: ["Test verdi"] } },
+      { ...finish, args: { summary: "Fine", evidence: ["README aggiornato"] } }, { text: "Fine" });
+    const final = await sendMessage(options({ config: { ...config, features: { verify: false } } }));
+    expect(final.loop?.plan?.map(task => task.title)).toEqual([first.title, lastTask.title, extra.title]);
+    expect(final.loop?.plan?.map(task => task.review?.outcome)).toEqual(["unchecked", "unchecked", "unchecked"]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("un blocco chiude senza dichiarare accettati i compiti rimanenti", async () => {
+    steps.push(multi, { tool: "loop_finish", args: { outcome: "blocked", summary: "Permesso negato" } }, { text: "Stop" });
+    const final = await sendMessage(options());
+    expect(final.loop?.plan?.map(task => task.review?.outcome)).toEqual(["blocked", undefined]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("un vecchio loop salvato può ancora chiudersi senza piano", async () => {
+    steps.push({ tool: "loop_finish", args: { summary: "Fine" } }, { text: "Fine" });
+    const final = await resumeLoop(options({ chat: chat({ loop: running }) }));
+    expect(final.loop?.review?.outcome).toBe("verified");
+  });
 });
 
 describe("verifica dell'obiettivo", () => {
@@ -275,7 +626,7 @@ describe("loop agentico", () => {
   });
 
   it("il limite di passaggi di un turno fa partire il giro successivo", async () => {
-    steps.push(start, { tool: "loop_finish", args: { summary: "x" } });
+    steps.push(start, finish);
     const final = await sendMessage(options({ config: { ...config, maxSteps: 1 } }));
     expect(final.messages.find((m) => m.errorKind === "limit")).toBeDefined();
     expect(final.loop?.status).toBe("done");

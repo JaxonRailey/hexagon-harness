@@ -1,4 +1,6 @@
-import { pick } from "../i18n";
+import { pick, t } from "../i18n";
+import { evidenceSchema, tasksSchema } from "./loopPlan";
+import { noteFields } from "./loopNotes";
 import type { ChatMessage, ChatMode, ConfirmRequest, ImageRef, KnowledgeDoc, MemoryScope, Skill, TokenUsage } from "../types";
 import { backend } from "./backend";
 import { commandControl, formatResult, runCommand, timeoutSeconds } from "./commands";
@@ -56,35 +58,67 @@ export interface ToolContext {
 
 export interface LoopTools {
   /** Avvia il loop e restituisce l'esito per il modello. */
-  start(skill: string, goal: string): string;
-  finish(summary: string, outcome: "completed" | "blocked" | "failed", opts: RunOptions): Promise<ToolOutput>;
+  start(skill: string, goal: string, tasks: unknown): string;
+  extend(tasks: unknown): string;
+  notes?: {
+    record(args: Record<string, unknown>): string;
+    recall(task: unknown): string;
+  };
+  submit(summary: string, outcome: "completed" | "blocked" | "failed", opts: RunOptions, evidence: unknown, task?: number): Promise<ToolOutput>;
 }
 
 function loopTools(loop: LoopTools): ToolImpl[] {
+  const notes = loop.notes;
+  const notebook: ToolImpl[] = notes ? [
+    {
+      spec: fn("loop_note", t.prompt.noteRecord, noteFields, ["task"]),
+      async run(args) { return notes.record(args); },
+    },
+    {
+      spec: fn("loop_recall", t.prompt.noteRecall, { task: noteFields.task }, ["task"]),
+      async run(args) { return notes.recall(args.task); },
+    },
+  ] : [];
   return [
+    ...notebook,
     {
       spec: fn(
         "loop_start",
-        pick("Avvia un loop agentico con una skill ciclica già caricata: dopo ogni tua risposta Hexagon ti rilancia, finché non chiami loop_finish.", "Starts an agentic loop with a cyclic skill that is already loaded: after each of your replies Hexagon relaunches you, until you call loop_finish."),
+        t.prompt.planStart,
         {
+          tasks: tasksSchema,
           skill: { type: "string", description: pick("Nome della skill ciclica.", "Name of the cyclic skill.") },
           goal: { type: "string", description: pick("Obiettivo del loop, in una o due frasi.", "Goal of the loop, in one or two sentences.") },
         },
-        ["skill", "goal"],
+        ["skill", "goal", "tasks"],
       ),
       async run(args) {
-        return loop.start(str(args, "skill"), str(args, "goal"));
+        return loop.start(str(args, "skill"), str(args, "goal"), args.tasks);
       },
     },
     {
-      spec: fn("loop_finish", pick("Proponi la chiusura come ultima azione. Per completed fornisci prove verificabili per ogni requisito. Se la verifica chiede correzioni, eseguile prima di riprovare. Usa blocked per impedimenti esterni o permessi negati, failed per un insuccesso definitivo.", "Propose closure as your last action. For completed, give verifiable evidence for every requirement. Address any requested changes before retrying. Use blocked for external obstacles or denied permissions, failed for a definitive failure."), {
+      spec: fn("loop_extend", t.prompt.planExtend, { tasks: tasksSchema }, ["tasks"]),
+      async run(args) { return loop.extend(args.tasks); },
+    },
+    {
+      spec: fn("loop_task", t.prompt.planTask, {
+        task: { type: "integer", minimum: 1 }, evidence: evidenceSchema,
+      }, ["task", "evidence"]),
+      async run(args, opts) {
+        if (typeof args.task !== "number" || !Number.isInteger(args.task)) throw new Error(t.prompt.planTask);
+        return loop.submit("", "completed", opts, args.evidence, args.task);
+      },
+    },
+    {
+      spec: fn("loop_finish", t.prompt.planFinish, {
+        evidence: evidenceSchema,
         outcome: { type: "string", enum: ["completed", "blocked", "failed"] },
         summary: { type: "string", description: pick("Com'è finito il lavoro, in poche righe.", "How the work ended, in a few lines.") },
       }, ["summary", "outcome"]),
       async run(args, opts) {
         const outcome = str(args, "outcome", "completed");
         if (outcome !== "completed" && outcome !== "blocked" && outcome !== "failed") throw new Error(pick("Esito non valido.", "Invalid outcome."));
-        return loop.finish(str(args, "summary"), outcome, opts);
+        return loop.submit(str(args, "summary"), outcome, opts, args.evidence);
       },
     },
   ];
@@ -204,6 +238,8 @@ function askTool(ask: NonNullable<ToolContext["askUser"]>): ToolImpl {
 
 export interface RunOptions {
   signal?: AbortSignal;
+  /** Una pausa del loop può annullare l'attesa, ma non il processo già avviato. */
+  finishCommand?: boolean;
   /** Output parziale (comandi in esecuzione). */
   onProgress?(text: string): void;
 }
@@ -214,6 +250,7 @@ export interface ToolOutput {
   commandStatus?: ChatMessage["commandStatus"];
   writtenPath?: string;
   goalReview?: ChatMessage["goalReview"];
+  finalPlan?: ChatMessage["finalPlan"];
   reviewUsage?: TokenUsage;
   images?: ImageRef[];
 }
@@ -351,15 +388,22 @@ function commandTool(root: string, unverified: Unverified, confirm: ToolContext[
       const command = str(args, "command").trim();
       if (!command) throw new Error(pick("Comando vuoto", "Empty command"));
       const ok = await confirm({ kind: "command", command, cwd: root });
+      if (opts.signal?.aborted) return t.prompt.interrupted;
       unverified.ran(command);
       if (!ok) {
         return { commandStatus: "denied", text: pick("L'utente ha rifiutato il comando. Chiedi come preferisce procedere.", "The user rejected the command. Ask how they prefer to proceed.") };
       }
       // Un'istantanea non riuscita non blocca il comando: semplicemente non sarà annullabile.
       await beforeCommand?.(command).catch(() => {});
+      if (opts.signal?.aborted) return t.prompt.interrupted;
       const seconds = timeoutSeconds(args.timeout_seconds);
-      const result = await runCommand(root, command, seconds, { ...opts, signal: commandControl.signal(opts.signal) });
-      return { text: formatResult(result, seconds), commandStatus: result.code === 0 && !result.timedOut && !result.aborted ? "passed" : "failed" };
+      const signal = commandControl.signal(opts.finishCommand ? undefined : opts.signal);
+      try {
+        const result = await runCommand(root, command, seconds, { ...opts, signal });
+        return { text: formatResult(result, seconds), commandStatus: result.code === 0 && !result.timedOut && !result.aborted ? "passed" : "failed" };
+      } finally {
+        commandControl.release(signal);
+      }
     },
   };
 }
