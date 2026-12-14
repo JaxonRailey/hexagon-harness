@@ -10,6 +10,7 @@ use tauri::AppHandle;
 
 use crate::commands::{data_root, IGNORED_DIRS};
 use crate::sandbox::{relative, resolve};
+mod checkpoint;
 
 /// File più grandi non si copiano (e al ripristino restano come sono).
 const MAX_FILE: u64 = 5 * 1024 * 1024;
@@ -30,6 +31,7 @@ pub struct SnapshotInfo {
     complete: bool,
     files: usize,
     bytes: u64,
+    skipped: usize,
 }
 
 #[derive(Serialize, Default, Debug, PartialEq)]
@@ -59,6 +61,11 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> std::io::Resul
         let entry = entry?;
         let kind = entry.file_type()?;
         let path = entry.path();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if entry.metadata()?.file_attributes() & 0x400 != 0 { continue; }
+        }
         if kind.is_symlink() {
             continue;
         }
@@ -88,19 +95,23 @@ pub fn create(root: &Path, dest: &Path) -> Result<SnapshotInfo, String> {
         bytes += size;
         if bytes > MAX_TOTAL {
             let _ = fs::remove_dir_all(dest);
-            return Ok(SnapshotInfo { complete: false, files: 0, bytes });
+            return Ok(SnapshotInfo { complete: false, files: 0, bytes, skipped: manifest.skipped.len() });
+        }
+        let source = resolve(&root, rel)?;
+        if relative(&root, &source) != *rel {
+            return Err(crate::lang::tr("Percorso ambiguo", "Ambiguous path"));
         }
         let target = dest.join("files").join(rel);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        fs::copy(root.join(rel), &target).map_err(|e| crate::lang::pick(format!("Copia di {rel} non riuscita: {e}"), format!("Copying {rel} failed: {e}")))?;
+        fs::copy(source, &target).map_err(|e| crate::lang::pick(format!("Copia di {rel} non riuscita: {e}"), format!("Copying {rel} failed: {e}")))?;
         manifest.files.push(rel.clone());
     }
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let json = serde_json::to_string(&manifest).map_err(|e| e.to_string())?;
     fs::write(dest.join("manifest.json"), json).map_err(|e| e.to_string())?;
-    Ok(SnapshotInfo { complete: true, files: manifest.files.len(), bytes })
+    Ok(SnapshotInfo { complete: true, files: manifest.files.len(), bytes, skipped: manifest.skipped.len() })
 }
 
 /// Riporta `root` allo stato dell'istantanea. Con `dry_run` calcola solo cosa cambierebbe.
@@ -143,19 +154,35 @@ pub fn restore(root: &Path, src: &Path, dry_run: bool) -> Result<RestoreReport, 
 }
 
 #[tauri::command]
+pub async fn checkpoint_files(
+    app: AppHandle, root: String, chat: String, id: String,
+    selected: Option<Vec<checkpoint::Difference>>, partial: bool,
+) -> Result<Vec<checkpoint::Difference>, String> {
+    let _guard = crate::backup::writing()?;
+    let src = snapshot_dir(&app, &chat, &id)?.canonicalize().map_err(|e| e.to_string())?;
+    checkpoint::files(Path::new(&root), &src, selected, partial)
+}
+
+#[tauri::command]
 pub async fn snapshot_create(app: AppHandle, root: String, chat: String, id: String) -> Result<SnapshotInfo, String> {
+    let _guard = crate::backup::writing()?;
     let dest = snapshot_dir(&app, &chat, &id)?;
+    if data_root(&app)?.canonicalize().map_err(|e| e.to_string())?.starts_with(Path::new(&root).canonicalize().map_err(|e| e.to_string())?) {
+        return Err(crate::lang::tr("La cartella include i dati di Hexagon.", "The folder includes Hexagon data."));
+    }
     create(Path::new(&root), &dest)
 }
 
 #[tauri::command]
 pub async fn snapshot_restore(app: AppHandle, root: String, chat: String, id: String, dry_run: bool) -> Result<RestoreReport, String> {
+    let _guard = crate::backup::writing()?;
     let src = snapshot_dir(&app, &chat, &id)?;
     restore(Path::new(&root), &src, dry_run)
 }
 
 #[tauri::command]
 pub async fn snapshot_delete(app: AppHandle, chat: String, id: String) -> Result<(), String> {
+    let _guard = crate::backup::writing()?;
     let dir = snapshot_dir(&app, &chat, &id)?;
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;

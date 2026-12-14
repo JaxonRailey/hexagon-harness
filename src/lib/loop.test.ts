@@ -3,6 +3,8 @@ import type { AppConfig, Chat, ChatLoop, Skill } from "../types";
 
 const exits: number[] = [];
 const files = new Map<string, string>();
+const snapshotCreate = vi.fn(async () => ({ complete: true, files: 1, bytes: 42, skipped: 0 }));
+const snapshotDelete = vi.fn(async () => {});
 let duringCommand: ((signal: AbortSignal) => Promise<void>) | undefined;
 let duringWrite: (() => Promise<void>) | undefined;
 vi.mock("./commands", async orig => ({
@@ -14,6 +16,7 @@ vi.mock("./commands", async orig => ({
 }));
 vi.mock("./backend", () => ({
   backend: async () => ({ desktop: true, findAgentsMd: async () => [],
+    snapshotCreate, snapshotDelete,
     readBytes: async () => new Uint8Array([1, 2, 3]),
     read: async (_root: string, path: string) => path === "package.json" ? '{"scripts":{"test":"vitest run"}}' : files.get(path) ?? null,
     write: async (_root: string, path: string, content: string) => { await duringWrite?.(); files.set(path, content); }, list: async () => [] }),
@@ -55,7 +58,8 @@ vi.mock("./llm", async (orig) => ({
 }));
 
 const { t } = await import("../i18n");
-const { loopPausing } = await import("./budgetMeter");
+const { loopPausing, finishAfterOperation } = await import("./budgetMeter");
+const { restoredChat } = await import("./checkpoints");
 const { commandControl } = await import("./commands");
 const { ProviderError } = await import("./llm");
 const { LOOP_RETRY_DELAYS, resumeLoop, sendMessage, sendMultiMessage } = await import("./runner");
@@ -79,6 +83,8 @@ function options(patch: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  snapshotCreate.mockClear();
+  snapshotDelete.mockClear();
   duringCommand = duringWrite = undefined;
   files.clear();
   reviews.length = requests.length = exits.length = visual.length = 0;
@@ -146,6 +152,18 @@ describe("appunti dei compiti", () => {
 describe("pausa al termine dell'operazione", () => {
   const command = { tool: "run_command", args: { command: "npm test" } };
   const write = { tool: "write_file", args: { path: "a.ts", content: "const a = 1;" } };
+
+  it("stop graduale termina dopo la scrittura senza segnare l'obiettivo come verificato", async () => {
+    const saved: Chat[] = [];
+    duringWrite = async () => finishAfterOperation("c");
+    steps.push(start, { batch: [write, command] });
+    const final = await sendMessage(options({ save: async (chat: Chat) => void saved.push(chat) }));
+    expect(final.loop).toMatchObject({ status: "done", reason: "user" });
+    expect(final.loop?.review).toBeUndefined();
+    expect(saved.at(-1)).toEqual(final);
+    expect(files.get("a.ts")).toBe(write.args.content);
+    expect(final.messages.at(-1)?.writtenPath).toBe("a.ts");
+  });
 
   it.each(["user", "budget"])("aspetta il comando e salva l'esito prima di fermarsi (%s)", async reason => {
     vi.useFakeTimers();
@@ -224,6 +242,115 @@ describe("pausa al termine dell'operazione", () => {
     const paused = await sendMessage(options({ signal: controller.signal }));
     expect(paused.messages.at(-1)?.commandStatus).toBe("failed");
     expect(paused.loop?.reason).toBe("user");
+  });
+});
+
+describe("modalità Loop", () => {
+  const plan = { tool: "loop_start", args: { tasks: [lastTask] } };
+  const generic = () => options({ chat: chat({ mode: "loop" }), skills: [] });
+
+  it("attende una risposta anche prima del piano senza aggiungere turni", async () => {
+    const askUser = vi.fn(async () => "Su misura");
+    steps.push({ text: "Quale tema?\n1. Chiaro\n2. Scuro" }, plan, finish, { text: "Fine" });
+    const result = await sendMessage({ ...generic(), askUser });
+    expect(toolNames[0]).toContain("ask_user");
+    expect(askUser).toHaveBeenCalledWith({ question: "Quale tema?", options: ["Chiaro", "Scuro"] }, expect.any(AbortSignal));
+    expect(prompts[1]).toContain("Su misura");
+    expect(result.loop).toMatchObject({ status: "done", turns: 1 });
+    expect(result.messages.filter(m => m.role === "user")).toHaveLength(1);
+  });
+
+  it.each(["plan", "build"])("in %s passa la risposta al modello senza eseguire comandi", async mode => {
+    const askUser = vi.fn(async () => "/autoapprove");
+    steps.push({ tool: "ask_user", args: { question: "Quale?", options: ["A", "B"] } }, { text: "Fine" });
+    const result = await sendMessage(options({ chat: chat({ mode: mode as "plan" | "build" }), askUser }));
+    expect(askUser).toHaveBeenCalledOnce();
+    expect(result.approval).toBeUndefined();
+    expect(prompts[1]).toContain("/autoapprove");
+  });
+
+  it("avvia il piano senza skill o cartella e conserva l'obiettivo per i giri successivi", async () => {
+    const saved: Chat[] = [];
+    steps.push(plan, { text: "Pronto" }, finish, { text: "Fine" });
+    const goal = "Scrivi un racconto";
+    const result = await sendMessage(options({ chat: chat({ mode: "loop", workspace: undefined }), text: goal,
+      config: { ...config, features: { skills: false, planMode: false } }, save: async (c: Chat) => void saved.push(c) }));
+    expect(saved[0].loop).toMatchObject({ status: "running", planningAttempts: 0, skill: "", goal });
+    expect(systems[0]).toContain(t.prompt.loopPlanning(goal));
+    expect(systems.at(-1)).toContain(t.prompt.genericLoop(goal));
+    expect(result.loop).toMatchObject({ status: "done", turns: 2, skill: "", goal, review: { outcome: "verified" } });
+    expect(result.loop?.checkpoints).toBeUndefined();
+    expect(result.messages.filter(m => m.role === "user" && !m.loop)).toHaveLength(1);
+  });
+
+  it("rifiuta modifiche e chiusure prima del piano e riabilita gli strumenti dopo", async () => {
+    const write = { tool: "write_file", args: { path: "note.txt", content: "ok" } };
+    const confirm = vi.fn(async () => true);
+    steps.push(write, finish, { tool: "loop_start", args: { tasks: [] } }, plan, write, finish, { text: "Fine" });
+    const result = await sendMessage({ ...generic(), confirm });
+    expect(toolNames[0]).toContain("loop_start");
+    expect(toolNames[0]).not.toContain("write_file");
+    expect(toolNames[4]).toContain("write_file");
+    expect(result.messages.filter(m => m.role === "tool" && m.error)).toHaveLength(3);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(result.loop?.checkpoints).toHaveLength(1);
+  });
+
+  it("usa la skill ciclica richiesta senza sostituire l'obiettivo originale", async () => {
+    steps.push(start, { text: "Avanti" }, finish, { text: "Fine" });
+    const result = await sendMessage(options({ chat: chat({ mode: "loop" }), text: "Usa tdd per il login" }));
+    expect(result.loop).toMatchObject({ skill: "tdd", goal: "Usa tdd per il login", status: "done" });
+    expect(systems.at(-1)).toContain(skill.body);
+    expect(result.messages.find(m => m.toolName === "loop_start")?.content).toContain(skill.body);
+  });
+
+  it("non carica una skill disabilitata e accetta un piano generico", async () => {
+    steps.push(start, plan, finish, { text: "Fine" });
+    const result = await sendMessage(options({ chat: chat({ mode: "loop" }), config: { ...config, disabledSkills: ["tdd"] } }));
+    expect(result.messages.find(m => m.toolName === "loop_start")?.error).toBeTruthy();
+    expect(result.loop?.skill).toBe("");
+    expect(prompts.join("")).not.toContain(skill.body);
+  });
+
+  it("dopo tre risposte senza piano si ferma e permette la ripresa senza skill", async () => {
+    steps.push({ text: "a" }, { text: "b" }, { text: "c" });
+    const paused = await sendMessage(generic());
+    expect(paused.loop).toMatchObject({ status: "paused", error: t.loop.noPlan, turns: 3 });
+    steps.push(plan, finish, { text: "Fine" });
+    const result = await resumeLoop({ ...generic(), chat: paused });
+    expect(result.loop?.status).toBe("done");
+    expect(result.loop?.planningAttempts).toBeUndefined();
+  });
+
+  it("applica i limiti dalla prima chiamata, senza azzerarli quando arriva il piano", async () => {
+    steps.push(plan, { text: "Proseguo" }, finish);
+    const result = await sendMessage({ ...generic(), text: "Massimo 2 chiamate API" });
+    expect(result.loop).toMatchObject({ reason: "budget", budget: { calls: 2 }, plan: [lastTask] });
+    expect(steps).toHaveLength(1);
+  });
+
+  it("non avvia loop nelle attività pianificate", async () => {
+    steps.push({ text: "Fine" });
+    const result = await sendMessage({ ...generic(), task: { id: "1", name: "test" }, askUser: async () => "B" });
+    expect(result.loop).toBeUndefined();
+    expect(toolNames[0]).not.toContain("loop_start");
+    expect(toolNames[0]).not.toContain("ask_user");
+  });
+
+  it("una pianificazione in pausa non limita gli strumenti di Build", async () => {
+    const loop = { ...running, status: "paused" as const, planningAttempts: 1, skill: "" };
+    steps.push({ text: "Fine" });
+    const result = await sendMessage(options({ chat: chat({ loop, mode: "build" }) }));
+    expect(toolNames[0]).toContain("write_file");
+    expect(result.loop).toEqual(loop);
+  });
+
+  it("mette in pausa se fallisce il salvataggio prima della pianificazione", async () => {
+    const save = vi.fn(async (_chat: Chat) => {}).mockRejectedValueOnce(new Error("disk full"));
+    const result = await sendMessage({ ...generic(), save });
+    expect(result.loop).toMatchObject({ status: "paused", reason: "error", error: "disk full" });
+    expect(systems).toHaveLength(0);
+    expect(save.mock.calls.at(-1)?.[0].loop?.status).toBe("paused");
   });
 });
 
@@ -338,12 +465,58 @@ describe("piano del loop", () => {
   const multi = { ...start, args: { ...start.args, tasks: [first, lastTask] } };
   const submit = { tool: "loop_task", args: { task: 1, evidence: ["Accesso riuscito", "Errore 401"] } };
 
+  it("salva un checkpoint per ogni compito accettato, incluso l'ultimo, e riparte dal successivo", async () => {
+    const saved: Chat[] = [];
+    steps.push(multi, submit, finish, { text: "Fine" });
+    const result = await sendMessage(options({ save: async (c: Chat) => void saved.push(c) }));
+    const points = result.loop!.checkpoints!;
+    expect(points.map(p => p.task)).toEqual([1, 2]);
+    expect(saved.at(-1)?.loop?.checkpoints).toEqual(points);
+    const restored = restoredChat(result, points[0], [], false);
+    expect(restored.loop?.status).toBe("paused");
+    expect(restored.loop?.plan?.map(p => p.review?.outcome)).toEqual(["verified", undefined]);
+    expect(restored.loop?.budget).toEqual(result.loop?.budget);
+    expect(restored.loop?.checkpoints).toEqual([points[0]]);
+    expect(restoredChat(result, points[0], [], true).loop?.plan?.every(p => !p.review)).toBe(true);
+    steps.push(finish, { text: "Fine" });
+    const resumed = await resumeLoop(options({ chat: restored }));
+    expect(prompts.some(p => p.includes(t.prompt.restoredTask(1)))).toBe(true);
+    expect(resumed.loop?.status).toBe("done");
+    expect(resumed.loop?.checkpoints?.map(p => p.task)).toEqual([1, 2]);
+  });
+
+  it("un checkpoint fallito non invalida la verifica", async () => {
+    snapshotCreate.mockRejectedValueOnce(new Error("disk full"));
+    steps.push(start, finish, { text: "Fine" });
+    const result = await sendMessage(options());
+    expect(result.loop).toMatchObject({ status: "done", checkpointIssue: "failed" });
+    expect(result.loop?.checkpoints).toBeUndefined();
+    expect(snapshotDelete).toHaveBeenCalledOnce();
+  });
+
+  it("limita le copie a dieci e libera quelle del loop precedente solo dopo il salvataggio", async () => {
+    const tasks = Array.from({ length: 11 }, (_, i) => ({ title: "Test " + i, criteria: ["ok"] }));
+    steps.push({ ...start, args: { ...start.args, tasks } });
+    for (let task = 1; task <= 10; task++) steps.push({ tool: "loop_task", args: { task, evidence: ["ok"] } });
+    steps.push(finish, { text: "Fine" });
+    const result = await sendMessage(options({ config: { ...config, features: { verify: false } } }));
+    expect(result.loop?.checkpoints?.map(p => p.task)).toEqual([2,3,4,5,6,7,8,9,10,11]);
+    expect(snapshotDelete).toHaveBeenCalledOnce();
+    steps.push(start, finish, { text: "Fine" });
+    const next = await sendMessage(options({ chat: result, save: async (c: Chat) => {
+      if (!c.loop?.checkpoints) expect(snapshotDelete).toHaveBeenCalledOnce();
+    } }));
+    expect(next.loop?.checkpoints).toHaveLength(1);
+    expect(snapshotDelete).toHaveBeenCalledTimes(11);
+  });
+
   it("una verifica incompleta non fa avanzare il piano", async () => {
     reviews.push('{"outcome":"verified","detail":"ok","findings":["Solo il primo"]}');
     steps.push(multi, submit);
     const final = await sendMessage(options());
     expect(final.loop?.status).toBe("paused");
     expect(final.loop?.plan?.[0].review?.outcome).toBe("unavailable");
+    expect(snapshotCreate).not.toHaveBeenCalled();
     expect(final.loop?.plan?.[1].review).toBeUndefined();
   });
 

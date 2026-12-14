@@ -20,9 +20,10 @@ const SkillsPage = lazyView(() => import("./pages/SkillsPage").then(m => m.Skill
 const TasksPage = lazyView(() => import("./pages/TasksPage").then(m => m.TasksPage));
 
 export function App() {
-  const { view, desktop, config } = useApp();
+  const { view, desktop, config, maintenance } = useApp();
   return (
-    <div className="app">
+    <>
+    <div className="app" inert={!!maintenance}>
       <IconRail />
       {!config.sidebarHidden && <Sidebar />}
       <main className="main">
@@ -42,5 +43,11 @@ export function App() {
       {features(config).spaces && <SpacePanel />}
       <DialogHost />
     </div>
+    {maintenance && (
+      <div className="modal-backdrop dialog-backdrop">
+        <div className="modal dialog" role="status">{maintenance}</div>
+      </div>
+    )}
+    </>
   );
 }

@@ -2,6 +2,18 @@ import type { Locale } from "./types";
 
 /** Text that reaches the model (system prompts, nudges, tool notes). Same shape as it.prompts.ts. */
 export const enPrompt: Locale["prompt"] = {
+  planAutomatic: "Register the plan with loop_start. Supply ordered tasks, short titles and observable criteria for each task. The goal is already set. Omit skill unless the user explicitly requested a cyclic skill.",
+  loopPlanning: (goal: string) =>
+    `Loop mode. User goal: ${goal}\n` +
+    "Before doing the work, gather only the context you need and call loop_start once with the complete plan. " +
+    "Adapt your method to the request, even without code or a folder. Include a title, verifiable criteria and optional dependsOn indices of earlier tasks starting at 1. " +
+    "If the user requested a cyclic skill, load it and pass its name in skill. Otherwise omit skill. " +
+    "Once the plan is accepted, execute it immediately. Submit each intermediate task with loop_task and one piece of evidence per criterion. Use loop_finish for the last task with the actual outcome and evidence. If blocked, report the obstacle with loop_finish.",
+  genericLoop: (goal: string) =>
+    `Active loop. User goal: ${goal}\n` +
+    "Continue from the current plan. Check the effects of interrupted actions, change approach as needed and verify concrete results appropriate to the goal. " +
+    "Use loop_task for intermediate tasks and loop_finish for the last one, with evidence for each criterion. If blocked, close with loop_finish and explain the obstacle. Hexagon continues after each reply until you close the loop.",
+  restoredTask: (n: number) => `The user restored files from the checkpoint for task ${n}. Earlier history may be obsolete. Reread files and rerun checks following the current plan.`,
   noteRecord: "Update current task notes (task numbered from 1) when making a decision, trying an approach or discovering an obstacle. Combine fields as needed: decision with reason, attempt with result and boolean failed, issue to open a problem, resolved with the exact problem text and solution to close it, files for key files, next for the next step. Update next before ending a long round. Never record secrets, credentials or full outputs. Notes stay in this chat.",
   noteRecall: "Read the retained notes for a task of the active loop by number (starting at 1). Check dependencies before repeating an approach.",
   noteSaved: "Task notes updated.",
@@ -43,6 +55,7 @@ export const enPrompt: Locale["prompt"] = {
     "## Plan mode\n" +
     "You are in Plan mode: you cannot modify files or run commands. Explore and analyze, ask questions if something is unclear " +
     "and propose a step-by-step plan. The user will switch to Build mode to apply it.",
+  interactiveAsk: "When you need a user decision, call ask_user alone, one question at a time. Put suggested answers in options as separate entries without repeating them in the text. For an open question use empty options. Hexagon always adds a custom answer. Avoid asking about decisions you can make yourself. Answers do not replace tool approvals.",
   planAsk:
     "\n\nBefore proposing the plan, clarify what you need with the ask_user tool: **one question at a time**, " +
     "each with 2-4 short suggested answers (the user can also write their own). Call ask_user alone, with no other text " +
@@ -144,6 +157,7 @@ export const enPrompt: Locale["prompt"] = {
   skills: "## Available skills\nYou have these skills available. When one is useful for the request, load its instructions with the `load_skill` tool before replying.\n\n",
   skillNoDescription: "(no description)",
   skillCyclic: " (cyclic: after loading it, start it with `loop_start`)",
+  skillOptional: " (cyclic, only if requested by the user. Do not start a second loop.)",
   stallSame: (n: number) =>
     `You have repeated the same call ${n} times with the same outcome: unless you are waiting for something, doing it again will change nothing. Change approach or conclude by explaining what is blocking you.`,
   stallCommand: (n: number) =>

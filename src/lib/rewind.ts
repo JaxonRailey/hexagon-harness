@@ -50,9 +50,9 @@ export function truncateAt(chat: Chat, turnId: string): Chat {
 
 /** Elimina dal disco le istantanee dei turni tolti (non servono più per annullare). */
 export async function dropSnapshots(before: Chat, after: Chat): Promise<void> {
-  const kept = new Set((after.snapshots ?? []).map((s) => s.id));
+  const kept = new Set([...(after.snapshots ?? []), ...(after.loop?.checkpoints ?? [])].map((s) => s.id));
   const b = await backend();
-  for (const s of before.snapshots ?? []) {
+  for (const s of [...(before.snapshots ?? []), ...(before.loop?.checkpoints ?? [])]) {
     if (!kept.has(s.id)) await b.snapshotDelete(before.id, s.id).catch(() => {});
   }
 }

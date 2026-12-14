@@ -7,11 +7,13 @@ import { observeTool } from "../loopStall";
 import type { SendOptions, Turn } from "./turn";
 import type { Context } from "./context";
 import { saveLoop, stopLoop } from "./session";
+import { backend } from "../backend";
 
 /** Turno normale con un solo agente sulla conversazione intera. */
 export async function singleTurn(o: SendOptions, turn: Turn, ctx: Context) {
   const sources = searchDocs(ctx.docs, turn.user.loop ? turn.chat.loop!.goal : o.text);
   const toolbox = ctx.toolbox();
+  let retained = turn.chat.loop?.checkpoints;
   const messages = await runTurn({
     ...ctx.request,
     responseFormat: ctx.responseFormat,
@@ -21,6 +23,7 @@ export async function singleTurn(o: SendOptions, turn: Turn, ctx: Context) {
     verify: ctx.verifier(toolbox),
     meter: o.meter,
     planContext: turn.user.loop && turn.chat.loop ? [
+      turn.chat.loop.restoredTask !== undefined && t.prompt.restoredTask(turn.chat.loop.restoredTask),
       turn.chat.loop.plan && planContext(turn.chat.loop.plan),
       turn.chat.loop.plan && ctx.notebook(turn.chat.loop.plan),
       turn.chat.loop.watch?.warning && t.prompt.stallStrategy[turn.chat.loop.watch.warning],
@@ -47,6 +50,13 @@ export async function singleTurn(o: SendOptions, turn: Turn, ctx: Context) {
     async onLoopChange() {
       try {
         await saveLoop(o, turn.chat);
+        const next = turn.chat.loop?.checkpoints;
+        if (retained && retained !== next) {
+          for (const point of retained) {
+            if (!next?.some(p => p.id === point.id)) await (await backend()).snapshotDelete(turn.chat.id, point.id).catch(() => {});
+          }
+        }
+        retained = next;
       } catch (e) {
         // Un errore locale non deve avviare i tentativi automatici del provider.
         if (turn.chat.loop?.status === "running") {

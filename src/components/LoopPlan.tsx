@@ -2,6 +2,7 @@ import { memo, useState } from "react";
 import { t } from "../i18n";
 import { accepted } from "../lib/loopPlan";
 import type { LoopNotes, LoopTask } from "../types";
+import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 
 function TaskNotes({ notes, done }: { notes: LoopNotes; done: boolean }) {
@@ -38,22 +39,28 @@ function TaskNotes({ notes, done }: { notes: LoopNotes; done: boolean }) {
   </details>;
 }
 
-export const LoopPlan = memo(function LoopPlan({ tasks }: { tasks: LoopTask[] }) {
-  const [open, setOpen] = useState(false);
+export const LoopPlan = memo(function LoopPlan({ tasks, expanded = false, ended = false }: { tasks: LoopTask[]; expanded?: boolean; ended?: boolean }) {
+  const [open, setOpen] = useState(expanded);
   const done = tasks.filter(accepted).length;
   const label = t.loop.progress(done, tasks.length);
   return (
-    <details className="loop-plan" onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>{label} <progress aria-label={label} max={tasks.length} value={done} /></summary>
+    <details className="loop-plan" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary><Icon name="layers" size={14} />{label}
+        <progress aria-label={label} max={tasks.length} value={done} /><Icon name="chevron" size={13} />
+      </summary>
       {open && <ol>
         {tasks.map((task, index) => {
           const outcome = task.review?.outcome;
           const status = outcome === "verified" ? t.loop.accepted : outcome ? t.loop.verdict[outcome]
-            : index === done ? t.loop.current : t.loop.pending;
+            : index === done && !ended ? t.loop.current : t.loop.pending;
           return (
-            <li key={index}>
-              <strong>{status}</strong>
-              <Markdown text={task.title} compact />
+            <li key={index} className={accepted(task) ? "task-complete" : index === done && !ended ? "task-active" : undefined}>
+              <details open={index === done && !ended}>
+              <summary>
+                <span className="task-marker">{accepted(task) ? <Icon name="check" size={15} /> : index + 1}</span>
+                <strong>{status}</strong><Markdown text={task.title} compact />
+                <Icon className="task-arrow" name="chevron" size={15} />
+              </summary>
               {task.dependsOn && <p className="small muted">{t.loop.notes.dependencies} {task.dependsOn.join(", ")}</p>}
               {task.notes && <TaskNotes notes={task.notes} done={accepted(task)} />}
               <div className="muted">{t.loop.criteria}</div>
@@ -73,6 +80,7 @@ export const LoopPlan = memo(function LoopPlan({ tasks }: { tasks: LoopTask[] })
                 ))}
               </ul>
               {task.review && outcome !== "unchecked" && <Markdown text={task.review.detail} compact />}
+              </details>
             </li>
           );
         })}

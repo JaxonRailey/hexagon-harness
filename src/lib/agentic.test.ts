@@ -101,7 +101,8 @@ describe("modalità Plan / Build", () => {
     };
     const plan = new Toolbox({ ...base, mode: "plan", askUser });
     expect(plan.names()).toContain("ask_user");
-    expect(new Toolbox({ ...base, askUser }).names()).not.toContain("ask_user");
+    expect(new Toolbox({ ...base, askUser }).names()).toContain("ask_user");
+    expect(new Toolbox({ ...base, mode: "loop", askUser }).names()).toContain("ask_user");
     // Attività pianificate: nessuno risponde, quindi niente domande.
     expect(new Toolbox({ ...base, mode: "plan" }).names()).not.toContain("ask_user");
 

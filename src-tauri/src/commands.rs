@@ -40,15 +40,18 @@ pub struct AgentsFile {
 /// `~/Library/Application Support/Hexagon` su macOS, `~/.local/share/Hexagon` su Linux.
 /// I dati del vecchio nome (`Harness`) vengono spostati la prima volta.
 pub(crate) fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let _guard = crate::backup::root_guard();
     // Solo nelle build di debug: cartella dati separata per le prove, senza toccare quella vera.
     #[cfg(debug_assertions)]
     if let Some(dir) = std::env::var_os("HEXAGON_DATA_DIR").filter(|d| !d.is_empty()) {
         let dir = PathBuf::from(dir);
+        crate::backup::recover_missing(&dir)?;
         fs::create_dir_all(&dir).map_err(|e| format!("Impossibile creare {}: {e}", dir.display()))?;
         return Ok(dir);
     }
     let base = app.path().data_dir().map_err(|e| e.to_string())?;
     let dir = base.join("Hexagon");
+    crate::backup::recover_missing(&dir)?;
     let old = base.join("Harness");
     if !dir.exists() && old.is_dir() {
         let _ = fs::rename(&old, &dir);
@@ -146,6 +149,7 @@ pub async fn data_dir(app: AppHandle) -> Result<String, String> {
 /// Apre nel file manager la cartella dati o una sua sottocartella (es. una knowledge).
 #[tauri::command]
 pub async fn open_data_dir(app: AppHandle, path: Option<String>) -> Result<(), String> {
+    let _guard = crate::backup::writing()?;
     let root = data_root(&app)?;
     let dir = resolve(&root, path.as_deref().unwrap_or(""))?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -244,6 +248,7 @@ pub async fn fs_read_bytes(app: AppHandle, root: Option<String>, path: String) -
 /// Scrive in modo atomico: prima un file temporaneo, poi la sostituzione.
 #[tauri::command]
 pub async fn fs_write(app: AppHandle, root: Option<String>, path: String, content: String) -> Result<(), String> {
+    let _guard = crate::backup::writing()?;
     let is_config = root.as_deref().unwrap_or("").is_empty()
         && (path == "config.json" || path.starts_with("config.backup-"));
     let root = root_of(&app, root)?;
@@ -289,6 +294,7 @@ fn percent_decode(s: &str) -> Result<String, String> {
 /// Il contenuto arriva come corpo grezzo della richiesta, il percorso nell'header `path`.
 #[tauri::command]
 pub async fn data_write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let _guard = crate::backup::writing()?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(crate::lang::tr("Contenuto del file non valido", "Invalid file content"));
     };
@@ -311,6 +317,7 @@ pub async fn data_write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) 
 
 #[tauri::command]
 pub async fn fs_delete(app: AppHandle, root: Option<String>, path: String) -> Result<(), String> {
+    let _guard = crate::backup::writing()?;
     let root = root_of(&app, root)?;
     let target = resolve(&root, &path)?;
     if target == root {
@@ -378,6 +385,7 @@ pub async fn find_agents_md(root: String) -> Result<Vec<AgentsFile>, String> {
 /// Copia una skill (cartella con SKILL.md) dentro `skills/` della cartella dati.
 #[tauri::command]
 pub async fn skill_install(app: AppHandle, src: String) -> Result<String, String> {
+    let _guard = crate::backup::writing()?;
     let skills = data_root(&app)?.join("skills");
     install_skill(Path::new(&src), &skills)
 }

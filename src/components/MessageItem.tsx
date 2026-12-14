@@ -114,47 +114,20 @@ function ToolCallView({ name, args, result, writing, onStop }: {
   );
 }
 
-/** Domanda del modello in modalità Plan: risposte suggerite e, per ultima, una risposta libera. */
-function AskView({ args, result, onAnswer }: { args: string; result?: ChatMessage; onAnswer?(text: string): void }) {
-  const [other, setOther] = useState("");
-  let q: AskQuestion | null = null;
+/** Cronologia delle domande. La sola domanda attiva è mostrata in fondo alla chat. */
+function AskView({ args, result }: { args: string; result?: ChatMessage }) {
+  if (!result || result.running) return null;
+  let q: AskQuestion;
   try {
-    q = parseAsk(JSON.parse(args || "{}"));
+    q = parseAsk(JSON.parse(args));
   } catch {
-    q = null;
+    return null;
   }
-  if (!q) return null;
-  const answered = result && !result.running && !result.error;
-  const answer = answered ? result.content.replace(/^(Risposta dell'utente|User's answer): /, "") : "";
-  const submit = () => {
-    if (other.trim() && onAnswer) onAnswer(other.trim());
-  };
-  return (
-    <div className={"ask" + (onAnswer ? " ask-pending" : "")}>
-      <div className="ask-question">
-        <Icon name="chat" size={15} /> <Markdown text={q.question} compact />
-      </div>
-      {answered ? (
-        <div className="ask-answer"><span className="muted small">{t.chat.askAnswer}</span> {answer}</div>
-      ) : onAnswer ? (
-        <div className="ask-options">
-          {q.options.map((o, i) => (
-            <button key={o} className="ask-option" onClick={() => onAnswer(o)}>
-              <span className="ask-n">{i + 1}</span> {o}
-            </button>
-          ))}
-          <div className="ask-other">
-            <span className="ask-n">{q.options.length + 1}</span>
-            <input value={other} placeholder={t.chat.askOther} onChange={(e) => setOther(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && submit()} />
-            <button className="btn btn-small btn-primary" onClick={submit} disabled={!other.trim()}>{t.chat.send}</button>
-          </div>
-        </div>
-      ) : result?.error ? null : (
-        <div className="muted small">{t.chat.askWaiting}</div>
-      )}
-    </div>
-  );
+  return <div className="ask">
+    <div className="ask-question"><Icon name="chat" size={15} /><Markdown text={q.question} compact /></div>
+    {!result.error && <div className="ask-answer"><span className="muted small">{t.chat.askAnswer}</span>{" "}
+      {result.content.replace(/^(Risposta dell'utente|User's answer): /, "")}</div>}
+  </div>;
 }
 
 function Sources({ sources }: { sources: Source[] }) {
@@ -201,18 +174,16 @@ function EditBox({ initial, later, onSubmit, onCancel }: { initial: string; late
 }
 
 export function MessageItem({
-  message, toolResults, busy, dimmed, details = true, hideUsage, duration, onStopTool, onAnswer, multi, onEdit, editing, onRegenerate,
+  message, toolResults, busy, dimmed, details = true, hideUsage, duration, onStopTool, multi, onEdit, editing, onRegenerate,
 }: {
   message: ChatMessage;
-  toolResults: Map<string, ChatMessage>;
+  toolResults?: Map<string, ChatMessage>;
   busy: boolean;
   /** Messaggio già incluso nel riassunto della conversazione compattata. */
   dimmed?: boolean;
   /** Modello, modello usato e token sotto la risposta (funzionalità "Dettagli"). */
   details?: boolean;
   onStopTool?(): void;
-  /** Risposta alla domanda in attesa (strumento ask_user), se ce n'è una. */
-  onAnswer?(text: string): void;
   /** Controlli della vista "Più agenti" (solo sui messaggi con un'operazione multi-agente). */
   multi?: MultiControls;
   /** I token sono già nel riepilogo del turno. */
@@ -285,9 +256,9 @@ export function MessageItem({
           ? <div className="msg-json"><Markdown text={"````json\n" + prettyJson(message.content) + "\n````"} /></div>
           : <Markdown text={message.content} streaming={busy} />)}
         {message.toolCalls?.map((c) => {
-          const result = toolResults.get(c.id);
+          const result = toolResults?.get(c.id);
           if (c.name === ASK_TOOL) {
-            return <AskView key={c.id || c.name} args={c.arguments} result={result} onAnswer={result?.running ? onAnswer : undefined} />;
+            return <AskView key={c.id || c.name} args={c.arguments} result={result} />;
           }
           return <ToolCallView key={c.id || c.name} name={c.name} args={c.arguments} result={result} writing={busy && !result} onStop={onStopTool} />;
         })}

@@ -1,4 +1,6 @@
 import { pick, t } from "../i18n";
+import { ASK_TOOL, parseAsk, type AskQuestion } from "./questions";
+export { ASK_TOOL, parseAsk, type AskQuestion } from "./questions";
 import { evidenceSchema, tasksSchema } from "./loopPlan";
 import { noteFields } from "./loopNotes";
 import type { ChatMessage, ChatMode, ConfirmRequest, ImageRef, KnowledgeDoc, MemoryScope, Skill, TokenUsage } from "../types";
@@ -40,7 +42,7 @@ export interface ToolContext {
   inspectPage?(path: string, screenshot: boolean, signal?: AbortSignal): Promise<ToolOutput>;
   /** Chiamato dopo l'approvazione e prima di eseguire un comando (istantanea della cartella). */
   beforeCommand?(command: string): Promise<void>;
-  /** Domanda all'utente con risposte suggerite (modalità Plan); assente = nessuno può rispondere. */
+  /** Solo nelle conversazioni interattive. */
   askUser?(question: AskQuestion, signal?: AbortSignal): Promise<string>;
   /** File e cartelle in cui si può scrivere (sotto-agenti); assente = tutta la cartella. */
   writeScope?: string[];
@@ -48,7 +50,7 @@ export interface ToolContext {
   memory?: MemoryTools;
   /** "Chiedi prima di modificare la memoria": vale anche per write_file ed edit_file su un MEMORY.md. */
   memoryConfirm?: boolean;
-  /** Strumenti loop_start/loop_finish; presenti solo con una skill ciclica nelle chat con un solo agente. */
+  /** Strumenti del loop generico o di una skill ciclica. */
   loop?: LoopTools;
   /** File il cui contenuto è già nel messaggio (allegati): si possono riscrivere senza rileggerli. */
   knownFiles?: { path: string; content: string }[];
@@ -57,6 +59,7 @@ export interface ToolContext {
 }
 
 export interface LoopTools {
+  planning?(): boolean;
   /** Avvia il loop e restituisce l'esito per il modello. */
   start(skill: string, goal: string, tasks: unknown): string;
   extend(tasks: unknown): string;
@@ -84,16 +87,16 @@ function loopTools(loop: LoopTools): ToolImpl[] {
     {
       spec: fn(
         "loop_start",
-        t.prompt.planStart,
+        loop.planning?.() ? t.prompt.planAutomatic : t.prompt.planStart,
         {
           tasks: tasksSchema,
           skill: { type: "string", description: pick("Nome della skill ciclica.", "Name of the cyclic skill.") },
           goal: { type: "string", description: pick("Obiettivo del loop, in una o due frasi.", "Goal of the loop, in one or two sentences.") },
         },
-        ["skill", "goal", "tasks"],
+        loop.planning?.() ? ["tasks"] : ["skill", "goal", "tasks"],
       ),
       async run(args) {
-        return loop.start(str(args, "skill"), str(args, "goal"), args.tasks);
+        return loop.start(str(args, "skill", ""), str(args, "goal", ""), args.tasks);
       },
     },
     {
@@ -180,23 +183,6 @@ function memoryTools(mem: MemoryTools): ToolImpl[] {
   ];
 }
 
-export interface AskQuestion {
-  question: string;
-  options: string[];
-}
-
-export const ASK_TOOL = "ask_user";
-const MAX_OPTIONS = 5;
-
-/** Legge gli argomenti di ask_user, anche quando il modello li manda in forma imperfetta. */
-export function parseAsk(args: Record<string, unknown>): AskQuestion {
-  const question = typeof args.question === "string" ? args.question.trim() : "";
-  if (!question) throw new Error(pick("Parametro «question» mancante", "Missing parameter \"question\""));
-  const raw = Array.isArray(args.options) ? args.options : [];
-  const options = [...new Set(raw.map((o) => (typeof o === "string" ? o : (o as { label?: unknown })?.label)).filter((o): o is string => typeof o === "string" && !!o.trim()).map((o) => o.trim()))];
-  return { question, options: options.slice(0, MAX_OPTIONS) };
-}
-
 function inspectTool(inspect: NonNullable<ToolContext["inspectPage"]>): ToolImpl {
   return {
     spec: fn(
@@ -225,7 +211,7 @@ function askTool(ask: NonNullable<ToolContext["askUser"]>): ToolImpl {
         pick("l'utente può sceglierne una o scrivere una risposta diversa.", "the user can pick one or write a different answer."),
       {
         question: { type: "string", description: pick("La domanda, breve e chiara.", "The question, short and clear.") },
-        options: { type: "array", items: { type: "string" }, description: pick("Da 2 a 4 risposte suggerite, brevi.", "2 to 4 short suggested answers.") },
+        options: { type: "array", items: { type: "string" }, description: pick("Suggerimenti brevi, senza Altro. Lista vuota per risposta libera.", "Short suggestions without Other. Empty list for an open question.") },
       },
       ["question", "options"],
     ),
@@ -663,7 +649,10 @@ export class Toolbox {
   readonly unverified = new Unverified();
   private seen: SeenFiles;
 
+  private readonly planning?: () => boolean;
+
   constructor(ctx: ToolContext) {
+    this.planning = ctx.loop?.planning;
     this.seen = new SeenFiles();
     for (const f of ctx.knownFiles ?? []) this.seen.set(f.path, f.content);
     const results = new ResultStore();
@@ -675,7 +664,7 @@ export class Toolbox {
       ...(ctx.knowledge.length ? knowledgeTools(ctx.knowledge) : []),
       ...(shouldDefer(remote.map((t) => t.spec)) ? deferred(remote) : remote),
       ...(remote.length ? [resultTool(results)] : []),
-      ...(ctx.mode === "plan" && ctx.askUser ? [askTool(ctx.askUser)] : []),
+      ...(ctx.askUser ? [askTool(ctx.askUser)] : []),
       ...(ctx.workspace && ctx.inspectPage ? [inspectTool(ctx.inspectPage)] : []),
       ...(ctx.memory ? memoryTools(ctx.memory) : []),
       ...(ctx.loop ? loopTools(ctx.loop) : []),
@@ -697,12 +686,18 @@ export class Toolbox {
   }
 
   specs(): ToolSpec[] {
-    return [...this.tools.values()].map((t) => t.spec);
+    return [...this.tools.values()].map((t) => t.spec).filter(t => this.available(t.function.name));
+  }
+
+  /** Prima del piano si può solo raccogliere contesto. Controlla anche le chiamate non pubblicizzate. */
+  private available(name: string) {
+    return !this.planning?.() || [ASK_TOOL, "loop_start", "list_files", "read_file", "search_files", "load_skill", "read_skill_file", "search_knowledge"].includes(name);
   }
 
   /** Esegue uno strumento e restituisce sempre un testo per il modello, anche in caso di errore. */
   async run(name: string, rawArgs: string, opts: RunOptions = {}): Promise<{ output: string; error: boolean } & Omit<ToolOutput, "text">> {
     const tool = this.tools.get(name);
+    if (!this.available(name)) return { output: t.prompt.planAutomatic, error: true };
     if (!tool) return { output: pick(`Strumento sconosciuto: ${name}`, `Unknown tool: ${name}`), error: true };
     let args: Record<string, unknown>;
     try {

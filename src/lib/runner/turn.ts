@@ -29,9 +29,10 @@ export function chatAssistantId(chat: Chat, space?: Space): string | undefined {
 /** File del workspace inviati a ogni messaggio: massimo complessivo di caratteri. */
 export const MAX_SPACE_CHARS = 200_000;
 
-/** Modalità della chat: con la Modalità Plan spenta nelle Impostazioni si lavora sempre in Build. */
+/** Solo Plan dipende dall'interruttore Plan. */
 export function chatMode(chat: Chat, config: AppConfig): ChatMode {
-  return features(config).planMode ? chat.mode ?? "build" : "build";
+  if (chat.mode === "loop") return "loop";
+  return chat.mode === "plan" && features(config).planMode ? "plan" : "build";
 }
 
 /** File del workspace entro il limite complessivo (gli ultimi oltre il limite vengono troncati). */
@@ -78,7 +79,7 @@ export interface SendOptions {
   onPhase?(text: string): void;
   /** Go Live avviato da inspect_page (per aggiornare il pulsante); presente solo nelle chat interattive. */
   onLiveStarted?(root: string, port: number): void;
-  /** Risposte alle domande di ask_user (modalità Plan); assente nelle attività pianificate. */
+  /** Risposte alle domande di ask_user nelle chat interattive. */
   askUser?: ToolContext["askUser"];
   /** Finestra di contesto del modello, per compattare fra un giro e l'altro del loop. */
   contextWindow?: number;

@@ -1,5 +1,17 @@
 /** Testi che arrivano al modello (system prompt, richiami, note degli strumenti). Stessa forma in en.prompts.ts. */
 export const itPrompt = {
+  planAutomatic: "Registra il piano con loop_start. In tasks indica compiti ordinati, titoli brevi e criteri osservabili per ciascuno. L'obiettivo è già impostato. Ometti skill salvo richiesta esplicita di una skill ciclica.",
+  loopPlanning: (goal: string) =>
+    `Modalità Loop. Obiettivo dell'utente: ${goal}\n` +
+    "Prima di eseguire il lavoro, raccogli solo il contesto necessario e chiama loop_start una volta con il piano completo. " +
+    "Adatta il metodo al tipo di richiesta, anche senza codice o cartella. Specifica per ogni compito title, criteria verificabili e, se utili, dependsOn con numeri dei compiti precedenti a partire da 1. " +
+    "Se l'utente ha chiesto una skill ciclica, caricala e passane il nome in skill. Altrimenti ometti skill. " +
+    "Dopo l'accettazione del piano eseguilo subito. Per ogni compito intermedio usa loop_task con una prova per criterio. Per l'ultimo usa loop_finish con l'esito reale e le prove. Se bloccato, segnala l'ostacolo con loop_finish.",
+  genericLoop: (goal: string) =>
+    `Loop attivo. Obiettivo dell'utente: ${goal}\n` +
+    "Prosegui dal piano corrente. Controlla gli effetti delle azioni interrotte, cambia approccio se necessario e verifica risultati concreti adatti all'obiettivo. " +
+    "Usa loop_task per i compiti intermedi e loop_finish per l'ultimo, con una prova per criterio. Se non puoi proseguire, chiudi con loop_finish indicando l'ostacolo. Hexagon continua dopo ogni risposta fino alla chiusura.",
+  restoredTask: (n: number) => `L'utente ha ripristinato file dal checkpoint del compito ${n}. La cronologia precedente può essere superata. Rileggi i file e ripeti i controlli, seguendo il piano attuale.`,
   noteRecord: "Aggiorna gli appunti del compito corrente (task da 1) quando prendi una decisione, provi una strategia o scopri un ostacolo. Puoi unire più campi: decision con reason, attempt con result e failed booleano, issue per aprire un problema, resolved con il testo esatto del problema e solution per chiuderlo, files per i file importanti, next per il prossimo passo. Prima di chiudere un giro lungo aggiorna next. Non annotare segreti, credenziali o output integrali. Gli appunti restano in questa chat.",
   noteRecall: "Leggi gli appunti conservati per un compito del loop attivo usando il suo numero da 1. Consulta le dipendenze prima di ripetere una strategia.",
   noteSaved: "Appunti del compito aggiornati.",
@@ -41,6 +53,7 @@ export const itPrompt = {
     "## Modalità Plan\n" +
     "Sei in modalità Plan: non puoi modificare file né eseguire comandi. Esplora e analizza, fai domande se qualcosa non è chiaro " +
     "e proponi un piano passo per passo. L'utente passerà alla modalità Build per applicarlo.",
+  interactiveAsk: "Quando serve una decisione dell'utente, usa ask_user da solo, una domanda alla volta. Inserisci le risposte suggerite in options come voci separate, senza ripeterle nel testo. Per una domanda aperta usa options vuoto. Hexagon aggiunge sempre la risposta personalizzata. Non chiedere conferme per decisioni che puoi prendere autonomamente. Le risposte non sostituiscono le approvazioni degli strumenti.",
   planAsk:
     "\n\nPrima di proporre il piano chiarisci ciò che serve con lo strumento ask_user: **una sola domanda alla volta**, " +
     "ognuna con 2-4 risposte suggerite brevi (l'utente può anche scriverne una sua). Chiama ask_user da solo, senza altro testo " +
@@ -142,6 +155,7 @@ export const itPrompt = {
   skills: "## Skill disponibili\nHai a disposizione queste skill. Quando una è utile per la richiesta, caricane le istruzioni con lo strumento `load_skill` prima di rispondere.\n\n",
   skillNoDescription: "(nessuna descrizione)",
   skillCyclic: " (ciclica: dopo averla caricata avviala con `loop_start`)",
+  skillOptional: " (ciclica, solo se richiesta dall'utente. Non avviare un secondo loop.)",
   stallSame: (n: number) =>
     `Hai ripetuto ${n} volte la stessa chiamata con lo stesso esito: se non stai aspettando qualcosa, rifarla non cambierà nulla. Cambia approccio oppure concludi spiegando cosa ti blocca.`,
   stallCommand: (n: number) =>

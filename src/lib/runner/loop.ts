@@ -3,13 +3,28 @@ import { t } from "../../i18n";
 import { AUTO_COMPACT_AT, compactBoundary, compactChat, contextFill, DEFAULT_CONTEXT_WINDOW } from "../context";
 import { DEFAULT_LOOP_TURNS } from "../storage";
 import { observeReply } from "../loopStall";
-import { startTurn, loopAllowed, type SendOptions } from "./turn";
+import { startTurn, loopAllowed, type SendOptions, type Turn } from "./turn";
+import { promptBudget } from "../budget";
+import { dropSnapshots } from "../rewind";
 import { prepare } from "./context";
 import { singleTurn } from "./single";
 import { budgetSession, saveLoop, stopLoop } from "./session";
 
 /** Attese prima di ritentare un giro fallito per un errore temporaneo (secondi). */
 export const LOOP_RETRY_DELAYS = [30, 60, 120, 300, 600];
+
+/** In modalità Loop il primo invio avvia già la sessione, anche senza skill. */
+export async function beginLoop(o: SendOptions, turn: Turn) {
+  const previous = turn.chat;
+  o.meter!.start(promptBudget(turn.user.content));
+  turn.set({ ...previous, loop: {
+    status: "running", planningAttempts: 0, skill: "",
+    startId: turn.user.id, goal: turn.user.content.trim() || t.loop.attachmentGoal,
+    turns: 1, limit: o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS,
+  } });
+  await saveLoop(o, turn.chat);
+  if (previous.loop?.checkpoints?.length) await dropSnapshots(previous, turn.chat);
+}
 
 /** Attesa interrompibile; alla fine si controlla `signal`. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -91,6 +106,14 @@ export async function driveLoop(o: SendOptions, start: Chat, resumed = false): P
     const failed = !!reply?.error && reply.errorKind !== "limit";
     if (reply) chat = trackReply(o, chat, reply, failed);
     if (chat.loop?.status !== "running") break;
+    if (reply && !failed && chat.loop.planningAttempts !== undefined) {
+      const attempts = chat.loop.planningAttempts + 1;
+      chat = { ...chat, loop: { ...chat.loop, planningAttempts: attempts } };
+      if (attempts >= 3) {
+        chat = stopLoop(o, chat, "error", t.loop.noPlan);
+        break;
+      }
+    }
 
     try {
       await saveLoop(o, chat);
@@ -132,6 +155,7 @@ export function resumeLoop(o: Omit<SendOptions, "text">): Promise<Chat> {
   const limit = loopAllowed(o) && loop.status === "paused" && loop.turns >= loop.limit
     ? loop.turns + (o.config.maxLoopTurns ?? DEFAULT_LOOP_TURNS) : loop.limit;
   const chat: Chat = { ...o.chat, loop: { ...loop, limit, watch: loop.status === "paused" ? undefined : loop.watch,
+    planningAttempts: loop.status === "paused" && loop.planningAttempts !== undefined ? 0 : loop.planningAttempts,
     revisions: loop.status === "paused" ? 0 : loop.revisions, status: "running", reason: undefined, error: undefined } };
   return budgetSession({ ...o, chat, text: "" }, true, options => {
     options.onUpdate(chat);

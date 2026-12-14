@@ -4,6 +4,7 @@ import { DEFAULT_LOOP_TURNS } from "../storage";
 import { MAX_REVISIONS, reviewGoal } from "../goalReview";
 import { accepted, extendPlan, planContext, taskEvidence } from "../loopPlan";
 import { notesContext, recordNote } from "../loopNotes";
+import { captureCheckpoint } from "../checkpoints";
 import { promptBudget } from "../budget";
 import { type LoopTools } from "../tools";
 import { loopAllowed, type SendOptions, type Turn } from "./turn";
@@ -20,7 +21,10 @@ export function prepareLoop(o: SendOptions, turn: Turn, allowLoop: boolean, cont
   const { cyclic, workspace, contextWindow, useMemory, verify } = context;
   const notebook = (plan: NonNullable<ChatLoop["plan"]>) =>
     useMemory ? notesContext(plan, Math.min(4800, Math.floor(contextWindow / 2))) : "";
-  const loopTools: LoopTools | undefined = allowLoop && loopAllowed(o) && cyclic.length ? {
+  const loopRun = turn.chat.loop?.status === "running" ? turn.chat.loop : undefined;
+  const loopSkill = loopRun && cyclic.find((s) => s.folder === loopRun.skill);
+  const loopTools: LoopTools | undefined = allowLoop && loopAllowed(o) && (cyclic.length || loopRun) ? {
+    planning: () => turn.chat.loop?.status === "running" && turn.chat.loop.planningAttempts !== undefined,
     notes: useMemory ? {
       record(args) {
         const loop = turn.chat.loop;
@@ -39,6 +43,14 @@ export function prepareLoop(o: SendOptions, turn: Turn, allowLoop: boolean, cont
       },
     } : undefined,
     start(name, goal, tasks) {
+      const active = turn.chat.loop;
+      if (active?.status === "running" && active.planningAttempts !== undefined) {
+        const plan = extendPlan(tasks);
+        const skill = name ? cyclic.find(s => s.folder === name || s.name === name) : undefined;
+        if (name && !skill) throw new Error(t.loop.skillMissing);
+        turn.set({ ...turn.chat, loop: { ...active, planningAttempts: undefined, plan, skill: skill?.folder ?? "" } });
+        return [planContext(plan), skill?.body].filter(Boolean).join("\n");
+      }
       if (!goal.trim()) throw new Error(pick("Specifica l'obiettivo del loop.", "Provide a loop goal."));
       if (turn.chat.loop?.status === "running") return pick("Un loop è già attivo in questa chat.", "A loop is already active in this chat.");
       const skill = cyclic.find((s) => s.name === name || s.folder === name);
@@ -81,14 +93,16 @@ export function prepareLoop(o: SendOptions, turn: Turn, allowLoop: boolean, cont
       const { advance, updated } = applyReview(loop, index, evidence, review, intermediate);
       const { plan, status } = updated;
       const text = advance ? [planContext(plan!), notebook(plan!)].filter(Boolean).join("\n") : `${t.loop.verdict[review.outcome]} — ${review.detail}`;
-      turn.set({ ...turn.chat, loop: updated });
+      const completed = current && (review.outcome === "verified" || review.outcome === "unchecked");
+      const next = completed && workspace
+        ? await captureCheckpoint(turn.chat.id, updated, workspace, index + 1)
+        : updated;
+      turn.set({ ...turn.chat, loop: next });
       return { text, goalReview: advance ? undefined : review, reviewUsage: usage, finalPlan: status === "done" ? plan : undefined };
     },
   } : undefined;
 
   // Le istruzioni della skill stanno nel system prompt: restano anche dopo una compattazione.
-  const loopRun = turn.chat.loop?.status === "running" ? turn.chat.loop : undefined;
-  const loopSkill = loopRun && cyclic.find((s) => s.folder === loopRun.skill);
   return { loopTools, notebook, loopRun, loopSkill };
 }
 

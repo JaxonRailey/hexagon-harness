@@ -7,6 +7,7 @@ import { AUTO_COMPACT_AT } from "./context";
 import { contextOverflow, isTemporary, ProviderError, type ApiMessage, type ContentPart, type ProviderUsage } from "./llm";
 import { budgetStream, type BudgetMeter } from "./budgetMeter";
 import { skillsPrompt } from "./skills";
+import { ASK_TOOL, suggestedQuestion } from "./questions";
 import { StallDetector } from "./stall";
 import type { ToolObservation } from "./loopStall";
 import { COORDINATOR_PROMPT } from "./multiagent";
@@ -87,7 +88,7 @@ export interface PromptParts {
   canRunCommands?: boolean;
   /** Strumento inspect_page disponibile (Go Live). */
   canInspect?: boolean;
-  /** Strumento ask_user disponibile (modalità Plan con qualcuno che risponde). */
+  /** Strumento ask_user disponibile nelle chat interattive. */
   canAsk?: boolean;
   /** Sotto-agente della modalità "Più agenti": lavora solo nella sua area. */
   agent?: { title: string; area: string[]; contracts?: string };
@@ -96,7 +97,7 @@ export interface PromptParts {
   /** Coordinatore della modalità "Più agenti": legge soltanto e decide come dividere. */
   coordinator?: boolean;
   /** Loop attivo: istruzioni della skill e obiettivo, ripetuti a ogni giro. */
-  loop?: { skill: string; goal: string; body: string };
+  loop?: { skill: string; goal: string; body: string; planning?: boolean };
   ctx: Pick<ToolContext, "skills">;
   now?: Date;
 }
@@ -129,6 +130,7 @@ export function buildSystemPrompt(p: PromptParts): string {
   // Il coordinatore legge soltanto, come in Plan, ma non deve proporre un piano all'utente.
   const readOnly = p.mode === "plan" || !!p.coordinator;
   if (p.mode === "plan" && !p.coordinator) parts.push(t.prompt.plan + (p.canAsk ? t.prompt.planAsk : ""));
+  if (p.canAsk && !p.coordinator && !p.agent) parts.push(t.prompt.interactiveAsk);
   if (p.workspace) {
     const edit = readOnly ? "" : t.prompt.workEdit;
     const commands = !readOnly && p.canRunCommands ? t.prompt.workCommands : "";
@@ -144,8 +146,11 @@ export function buildSystemPrompt(p: PromptParts): string {
   if (p.coordinator) parts.push(COORDINATOR_PROMPT);
   if (p.agent) parts.push(agentPrompt(p.agent, p.mode));
   if (p.reviewer) parts.push(t.prompt.reviewer + (p.mode === "plan" ? t.prompt.reviewerPlan : ""));
-  if (p.loop) parts.push(t.prompt.loop(p.loop.skill, p.loop.goal, p.loop.body));
-  const skills = skillsPrompt(p.ctx.skills);
+  if (p.loop) {
+    if (p.loop.planning) parts.push(t.prompt.loopPlanning(p.loop.goal));
+    else parts.push(p.loop.skill ? t.prompt.loop(p.loop.skill, p.loop.goal, p.loop.body) : t.prompt.genericLoop(p.loop.goal));
+  }
+  const skills = skillsPrompt(p.ctx.skills, !!p.loop);
   if (skills) parts.push(skills);
   const now = p.now ?? new Date();
   parts.push(t.prompt.today(now.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" })));
@@ -387,6 +392,16 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         if (o.responseFormat && reply.content) reply.structured = true;
         break;
       }
+      // Alcuni modelli propongono le alternative in Markdown anche con ask_user disponibile.
+      // Usa lo stesso percorso interattivo, senza creare un turno aggiuntivo o interpretare la risposta come comando.
+      if (!toolCalls.length && !finished && !o.responseFormat && step < maxSteps - 1 &&
+          tools.some(tool => tool.function.name === ASK_TOOL)) {
+        const q = suggestedQuestion(reply.content);
+        if (q) {
+          toolCalls.push({ id: "call_" + newId(), name: ASK_TOOL, arguments: JSON.stringify(q) });
+          reply.content = "";
+        }
+      }
       if (!toolCalls.length) {
         delete reply.toolCalls;
         // Una volta per turno, e solo se resta un passaggio. Con uno schema la risposta è già quella finale.
@@ -452,6 +467,7 @@ export async function runTurn(o: TurnOptions): Promise<ChatMessage[]> {
         observedTokens = total;
         stalled = !!observation?.pause;
         if (!error && !goalReview && (call.name === "loop_task" || call.name === "loop_start")) stall = new StallDetector();
+        if (!error && call.name === "loop_start" && !finished) tools = o.toolbox.specs();
         const note = observation?.note ?? stall.check(call.name, call.arguments, output, error);
         result.content = note ? `${output}\n\n${t.prompt.hexagonNote(note)}` : output;
         result.error = error ? output : undefined;

@@ -40,8 +40,10 @@ pub async fn update_run(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
     verify(bytes, &version, &sha, &signature)?;
 
     let file = std::env::temp_dir().join(format!("Hexagon-update-{}.exe", safe(&version)));
-    std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
-    launch(&file)?;
+    crate::backup::before_update(&app, || {
+        std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+        launch(&file)
+    })?;
     // L'installer aspetta che Hexagon si chiuda; a fine installazione lo riapre (/R).
     app.exit(0);
     Ok(())

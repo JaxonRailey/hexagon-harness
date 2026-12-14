@@ -9,7 +9,7 @@ import { Markdown } from "./Markdown";
 
 /** Avviso di una nuova versione: Aggiorna scarica, verifica e avvia l'installer in modalità passiva. */
 export function UpdateBanner() {
-  const { update, dismissUpdate, running } = useApp();
+  const { update, dismissUpdate, running, maintain } = useApp();
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
   if (!update) return null;
@@ -18,16 +18,19 @@ export function UpdateBanner() {
 
   const install = async () => {
     // macOS e Linux: nessun installer da avviare da qui, si apre la pagina di download.
-    if (!canSelfUpdate()) {
-      await (await backend()).openUrl(DOWNLOAD_URL);
-      return;
-    }
     setError("");
     setProgress(0);
     try {
+      const b = await backend();
+      if (!canSelfUpdate()) {
+        await maintain(t.backup.creating, () => b.createBackup());
+        await b.openUrl(DOWNLOAD_URL);
+        setProgress(null);
+        return;
+      }
       const data = await downloadVerified(update, setProgress);
       // Rust ricontrolla firma e hash, avvia l'installer e chiude Hexagon.
-      await (await backend()).runUpdate(data, update);
+      await maintain(t.update.verifying, () => b.runUpdate(data, update), true);
     } catch (e) {
       setProgress(null);
       setError(errorText(e));

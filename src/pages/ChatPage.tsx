@@ -1,11 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { QuestionCard } from "../components/QuestionCard";
 import { ChangesPanel } from "../components/ChangesPanel";
 import { ComposerSuggest, type SuggestItem } from "../components/ComposerSuggest";
 import { Dropdown } from "../components/Dropdown";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { LoopPlan } from "../components/LoopPlan";
-import { LimitPreview, LoopLimits } from "../components/LoopLimits";
+import { LoopBar } from "../components/LoopBar";
+import { LimitPreview } from "../components/LoopLimits";
 import { changeActiveBudget, loopPausing } from "../lib/budgetMeter";
 import { MemoryChanges } from "../components/MemoryChanges";
 import { WaitingRow } from "../components/LiveText";
@@ -39,8 +41,9 @@ import { isConfigured } from "../lib/llm";
 import { chatAssistantId, chatMode, effective, resumeLoop, sendMessage, sendMultiMessage, type SendOptions } from "../lib/runner";
 import { hasParams } from "../lib/params";
 import { parseSchema, schemaActive } from "../lib/schema";
-import { features, saveChat } from "../lib/storage";
-import type { AskQuestion } from "../lib/tools";
+import { features, maintaining, saveChat } from "../lib/storage";
+import { enabledSkills } from "../lib/skills";
+import { pendingQuestion, waitForAnswer, watchQuestions, type AskQuestion } from "../lib/questions";
 import { ask, assistantPreview, baseName, errorText, formatSize } from "../lib/ui";
 import { dropSnapshots, laterTurns, rewindEffects, truncateAt } from "../lib/rewind";
 import { formatDuration, hasWork, turnSummary } from "../lib/turn";
@@ -53,7 +56,8 @@ function builtinCommands(on: Features): SlashCommand[] {
   const all: (SlashCommand & { feature?: keyof Features })[] = [
     { name: "new", description: t.commands.new },
     { name: "plan", description: t.commands.plan, feature: "planMode" },
-    { name: "build", description: t.commands.build, feature: "planMode" },
+    { name: "build", description: t.commands.build },
+    { name: "loop", description: t.commands.loop },
     { name: "compact", description: t.commands.compact },
     { name: "model", description: t.commands.model },
     { name: "autoapprove", description: t.commands.autoapprove },
@@ -154,8 +158,7 @@ export function ChatPage() {
   const closePanel = useCallback(() => setPanel(null), []);
   const [compacting, setCompacting] = useState(false);
   const [phase, setPhase] = useState<{ chatId: string; text: string } | null>(null);
-  // Domanda del modello (ask_user, modalità Plan) in attesa di risposta.
-  const [pendingAsk, setPendingAsk] = useState<{ chatId: string; resolve(text: string): void } | null>(null);
+  const question = useSyncExternalStore(watchQuestions, () => pendingQuestion(chat.id));
   // Proposta del coordinatore (modalità "Più agenti") in attesa di Accetta / Esegui con un solo agente.
   const [pendingProposal, setPendingProposal] = useState<{ chatId: string; resolve(ok: boolean): void } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -168,7 +171,7 @@ export function ChatPage() {
   const space = on.spaces ? app.spaces.find((s) => s.id === chat.spaceId) : undefined;
   const assistantId = chatAssistantId(chat, space);
   const assistant = on.assistants ? assistants.find((a) => a.id === assistantId) : undefined;
-  const eff = effective(chat, assistant, skills, mcp.names(), space);
+  const eff = effective(chat, assistant, on.skills ? enabledSkills(skills, config) : [], mcp.names(), space);
   const model = normalizeRef(chat.model || assistant?.model || space?.model || config.defaultModel || models[0]?.ref || "", models);
   const target = resolveModel(model, config, models);
   const busy = running.has(chat.id) || compacting;
@@ -181,9 +184,17 @@ export function ChatPage() {
   const summaryIndex = chat.summary ? chat.messages.findIndex((m) => m.id === chat.summary!.upToId) : -1;
 
   const toolResults = useMemo(() => {
-    const map = new Map<string, ChatMessage>();
-    for (const m of chat.messages) if (m.role === "tool" && m.toolCallId) map.set(m.toolCallId, m);
-    return map;
+    // Il provider può riutilizzare gli stessi id nelle domande successive.
+    const groups = new Map<string, Map<string, ChatMessage>>();
+    let group: Map<string, ChatMessage> | undefined;
+    for (const m of chat.messages) {
+      if (m.role === "assistant" && m.toolCalls?.length) {
+        group = new Map();
+        groups.set(m.id, group);
+      } else if (m.role === "tool" && m.toolCallId) group?.set(m.toolCallId, m);
+      else group = undefined;
+    }
+    return groups;
   }, [chat.messages]);
 
   // AGENTS.md, file per le menzioni @ e comandi personalizzati della cartella di lavoro.
@@ -207,7 +218,7 @@ export function ChatPage() {
   useEffect(() => {
     const el = listRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [chat.messages]);
+  }, [chat.messages, question]);
 
   useEffect(() => {
     setError("");
@@ -228,7 +239,11 @@ export function ChatPage() {
     return next;
   };
 
-  const setMode = (m: "plan" | "build") => update({ mode: m === "build" ? undefined : m });
+  const modes = (["plan", "build", "loop"] as const).filter(m => m !== "plan" || on.planMode);
+  const setMode = (m: typeof mode) => update({ mode: m === "build" ? undefined : m,
+    multi: m === "loop" ? undefined : chat.multi });
+  const setMulti = (value: boolean) => update({ multi: value || undefined,
+    mode: value && mode === "loop" ? undefined : chat.mode });
 
   const [, rerender] = useState(0);
   const approval: ApprovalMode = liveApproval.get(chat.id) ?? chat.approval ?? "ask";
@@ -385,7 +400,8 @@ export function ChatPage() {
         return null;
       case "plan":
       case "build":
-        setMode(slash.name as "plan" | "build");
+      case "loop":
+        setMode(slash.name as typeof mode);
         return null;
       case "compact":
         await compact();
@@ -397,7 +413,7 @@ export function ChatPage() {
         toggle(chat.memory !== false, (v) => update({ memory: v ? undefined : false }), (v) => (v ? t.chat.memoryOn : t.chat.memoryOff));
         return null;
       case "multiagent":
-        toggle(!!chat.multi, (v) => update({ multi: v ? true : undefined }), (v) => (v ? t.chat.multiOn : t.chat.multiOff));
+        toggle(!!chat.multi, setMulti, (v) => (v ? t.chat.multiOn : t.chat.multiOff));
         return null;
       case "model": {
         const found = fuzzyFilter(models, slash.args, (m) => m.id, 1)[0];
@@ -477,18 +493,10 @@ export function ChatPage() {
   };
 
   /** Attende la scelta dell'utente; si annulla se la generazione viene fermata. */
-  const askUser = (chatId: string) => (q: AskQuestion, signal?: AbortSignal) =>
-    new Promise<string>((resolve, reject) => {
-      void notifyIfAway(t.notify.questionTitle, q.question, "attention");
-      const done = () => setPendingAsk((p) => (p?.chatId === chatId ? null : p));
-      signal?.addEventListener("abort", () => {
-        done();
-        reject(new DOMException("Interrotto", "AbortError"));
-      }, { once: true });
-      setPendingAsk({ chatId, resolve: (text) => { done(); resolve(text); } });
-    });
-
-  const question = pendingAsk?.chatId === chat.id ? pendingAsk : null;
+  const askUser = (chatId: string) => (q: AskQuestion, signal?: AbortSignal) => {
+    void notifyIfAway(t.notify.questionTitle, q.question, "attention");
+    return waitForAnswer(chatId, q, signal);
+  };
 
   /** Attende Accetta o Esegui con un solo agente; si annulla se l'operazione viene fermata. */
   const propose = (chatId: string, signal: AbortSignal) => () =>
@@ -520,7 +528,9 @@ export function ChatPage() {
     setNotice("");
     setInput("");
     setCaret(0);
-    const text = await runSlash(raw);
+    const slash = parseSlash(raw);
+    const loopGoal = slash?.name === "loop" && slash.args;
+    const text = loopGoal || await runSlash(raw);
     if (text === null) return;
     // Il testo torna nel composer, per correggere lo schema o scegliere il modello.
     const problem = sendProblem();
@@ -536,7 +546,7 @@ export function ChatPage() {
     setPendingFiles([]);
     const images = [...(await Promise.all(queued.map((img) => saveImage(chat.id, img)))), ...mentioned].slice(0, MAX_IMAGES);
     queued.forEach((img) => URL.revokeObjectURL(img.preview));
-    await runOn(chat, text, attachments, images);
+    await runOn(loopGoal ? { ...chat, mode: "loop", multi: undefined } : chat, text, attachments, images);
   };
 
   /** Perché non si può inviare ora (JSON Schema non valido, modello mancante), oppure null. */
@@ -618,6 +628,7 @@ export function ChatPage() {
       base = (await compact(start)) ?? start;
     }
     const controller = new AbortController();
+    if (maintaining) return;
     const chatId = base.id;
     app.setRunning(chatId, controller);
     if (!liveApproval.has(chatId)) liveApproval.set(chatId, base.approval ?? "ask");
@@ -711,10 +722,9 @@ export function ChatPage() {
       e.preventDefault();
       return setSuggestClosed(true);
     }
-    if (on.planMode && e.key === "Tab" && !e.shiftKey && !e.ctrlKey) {
-      // Come in OpenCode: Tab passa da Plan a Build e viceversa.
+    if (!busy && e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      return setMode(mode === "plan" ? "build" : "plan");
+      return setMode(modes[(modes.indexOf(mode) + 1) % modes.length]);
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -896,7 +906,7 @@ export function ChatPage() {
                   <Fragment key={m.id}>
                     <MessageItem
                       message={m}
-                      toolResults={toolResults}
+                      toolResults={toolResults.get(m.id)}
                       busy={busy && last}
                       dimmed={i <= summaryIndex}
                       details={on.details}
@@ -910,7 +920,6 @@ export function ChatPage() {
                       } : undefined}
                       onRegenerate={regenerable ? () => void rewind(endsTurn!, lastTurn!.content) : undefined}
                       onStopTool={() => commandControl.stopAll()}
-                      onAnswer={question ? answer : undefined}
                       multi={m.multi ? {
                         prompt: prev?.role === "user" ? prev.content : "",
                         running: running.has(chat.id),
@@ -919,10 +928,10 @@ export function ChatPage() {
                         onCancel: () => app.stop(chat.id),
                       } : undefined}
                     />
-                    {m.finalPlan && <LoopPlan tasks={m.finalPlan} />}
+                    {m.finalPlan && <LoopPlan tasks={m.finalPlan} ended />}
                     {m.goalReview && (
-                      <div className={`banner ${m.goalReview.outcome === "verified" ? "banner-info" : "banner-warn"}`}>
-                        <strong>{t.loop.verdict[m.goalReview.outcome]}</strong>
+                      <div className="loop-verdict" data-outcome={m.goalReview.outcome}>
+                        <strong><Icon name={m.goalReview.outcome === "verified" ? "shieldCheck" : "shield"} size={17} />{t.loop.verdict[m.goalReview.outcome]}</strong>
                         <Markdown text={m.goalReview.detail} compact />
                       </div>
                     )}
@@ -946,7 +955,8 @@ export function ChatPage() {
                 );
               })}
               {/* Prima della prima risposta: preparazione del contesto o riassunto automatico. */}
-              {busy && chat.messages[chat.messages.length - 1]?.role === "user" && (
+              {question && <QuestionCard key={question.id} question={question} onAnswer={answer} />}
+              {busy && !question && chat.messages[chat.messages.length - 1]?.role === "user" && (
                 <div className="msg msg-assistant">
                   <div className="msg-body">
                     <WaitingRow text={compacting ? t.chat.compacting : phase?.chatId === chat.id ? phase.text : t.chat.waiting} />
@@ -967,29 +977,16 @@ export function ChatPage() {
             <button className="icon-btn" onClick={() => setNotice("")}><Icon name="x" size={13} /></button>
           </div>
         )}
-        {chat.loop && chat.loop.status !== "done" && (
-          <div className={`banner loop-bar ${chat.loop.reason === "budget" || chat.loop.reason === "stalled" || chat.loop.watch?.warning ? "banner-warn" : "banner-info"}`}>
-            <Icon name="refresh" size={14} className={chat.loop.status === "running" ? "spin" : undefined} />
-            <span className="grow">
-              <strong>{chat.loop.status === "running" ? t.loop.running(chat.loop.turns, chat.loop.limit) : t.loop.stopped(chat.loop.turns)}</strong>
-              {" · "}{pausing ? <span role="status">{t.loop.pausing}</span> : chat.loop.reason ? chat.loop.error ?? t.loop.reason[chat.loop.reason] : chat.loop.goal}
-              {chat.loop.status === "running" && chat.loop.watch?.warning && <span role="status"> · {t.loop.stallWarning}</span>}
-            </span>
-            {chat.loop.status === "paused" && (
-              <button className="btn btn-small" disabled={busy || !target} onClick={() => void runOn(chat, "", [], [], true)}>{t.loop.resume}</button>
-            )}
-            {chat.loop.plan && <LoopPlan key={chat.loop.startId} tasks={chat.loop.plan} />}
-            {chat.loop.budget && <LoopLimits key={chat.id} id={chat.id} budget={chat.loop.budget}
-              running={chat.loop.status === "running"} ceiling={config.loopBudget} save={pausing ? undefined : limits => {
-                if (!changeActiveBudget(chat.id, limits) && !busy && chat.loop?.budget) {
-                  update({ loop: { ...chat.loop, budget: { ...chat.loop.budget, limits } } });
-                }
-              }} />}
-          </div>
+        {!question && chat.loop && (chat.loop.status !== "done" || chat.loop.startId === chat.messages.findLast(m => m.role === "user" && !m.loop)?.id) && (
+          <LoopBar key={chat.loop.startId ?? chat.id} chat={chat} workspace={eff.workspace} busy={busy}
+            resume={target ? () => void runOn(chat, "", [], [], true) : undefined}
+            ceiling={config.loopBudget} save={limits => {
+              if (!changeActiveBudget(chat.id, limits) && !busy && chat.loop?.budget) {
+                update({ loop: { ...chat.loop, budget: { ...chat.loop.budget, limits } } });
+              }
+            }} />
         )}
-        {chat.loop?.status === "done" && chat.loop.budget && chat.loop.startId === chat.messages.findLast(m => m.role === "user" && !m.loop)?.id &&
-          <div className="banner banner-info"><LoopLimits id={chat.id} running={false} budget={chat.loop.budget} /></div>}
-        {!busy && input && on.skills && mode === "build" && !(chat.multi && on.multiAgent) && eff.skills.some(s => s.loop) &&
+        {!busy && input && !(chat.multi && on.multiAgent) && (mode === "loop" || (mode === "build" && eff.skills.some(s => s.loop))) &&
           <LimitPreview text={input} ceiling={config.loopBudget} />}
         <div className="composer-wrap">
           {panel === "params" && on.params && (
@@ -1060,7 +1057,7 @@ export function ChatPage() {
             <textarea
               ref={inputRef}
               value={input}
-              placeholder={question ? t.chat.placeholderAnswer : mode === "plan" ? t.chat.placeholderPlan : t.chat.placeholder}
+              placeholder={question ? t.chat.placeholderAnswer : mode === "plan" ? t.chat.placeholderPlan : mode === "loop" ? t.chat.placeholderLoop : t.chat.placeholder}
               rows={Math.min(10, Math.max(2, input.split("\n").length))}
               onChange={(e) => {
                 setInput(e.target.value);
@@ -1104,19 +1101,16 @@ export function ChatPage() {
               )}
               <span className="spacer" />
               {compacting && <span className="small muted"><span className="spinner" /> {t.chat.compacting}</span>}
-              {on.planMode && (
-                <button
-                  className={`mode-btn mode-${mode}`}
-                  data-tip={mode === "plan" ? t.chat.modePlan : t.chat.modeBuild}
-                  aria-description={t.chat.modeHint}
-                  onClick={() => setMode(mode === "plan" ? "build" : "plan")}
-                  disabled={running.has(chat.id)}
-                >
-                  <Icon name={mode === "plan" ? "map" : "code"} size={14} />
-                  <span className="mode-label">{mode === "plan" ? t.chat.modePlan : t.chat.modeBuild}</span>
-                </button>
-              )}
-              {on.planMode && (on.params || on.schema) && <span className="composer-sep" aria-hidden="true" />}
+              <div className="chat-modes" role="group" aria-label={t.chat.modeHint}>
+                {modes.map(m => (
+                  <button type="button" key={m} className={`mode-btn ${mode === m ? "mode-" + m : ""}`}
+                    aria-pressed={mode === m} data-tip={t.commands[m]} onClick={() => setMode(m)} disabled={busy}>
+                    <Icon name={m === "plan" ? "map" : m === "loop" ? "refresh" : "code"} size={14} />
+                    {m === "plan" ? t.chat.modePlan : m === "loop" ? t.chat.modeLoop : t.chat.modeBuild}
+                  </button>
+                ))}
+              </div>
+              {(on.params || on.schema) && <span className="composer-sep" aria-hidden="true" />}
               {on.params && (
                 <button
                   className={`mode-btn ${hasParams(chat.params) ? "params-on" : "tool-off"}`}
@@ -1141,7 +1135,7 @@ export function ChatPage() {
                   <span className="mode-label">{t.schema.button}</span>
                 </button>
               )}
-              {(on.planMode || on.params || on.schema) && <span className="composer-sep" aria-hidden="true" />}
+              <span className="composer-sep" aria-hidden="true" />
               {on.memory && (
                 <button
                   className={`mode-btn ${chat.memory === false ? "tool-off" : "memory-on"}`}
@@ -1169,7 +1163,7 @@ export function ChatPage() {
                   className={`mode-btn ${chat.multi ? "multi-on" : "multi-off"}`}
                   data-tip={chat.multi ? t.chat.multiOn : t.chat.multiOff}
                   aria-description={chat.multi ? t.chat.multiOnHint : t.chat.multiOffHint}
-                  onClick={() => update({ multi: chat.multi ? undefined : true })}
+                  onClick={() => setMulti(!chat.multi)}
                   disabled={running.has(chat.id)}
                 >
                   <Icon name={chat.multi ? "agents" : "agent"} size={14} />

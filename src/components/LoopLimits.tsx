@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { locale, t } from "../i18n";
 import type { BudgetLimits, LoopBudget } from "../types";
 import { budgetKeys, consumed, limitNumber, promptBudget, restrictBudget, validLimit } from "../lib/budget";
+import { Icon } from "./Icon";
 import { activeBudget } from "../lib/budgetMeter";
 
 export function LimitEditor({ value, ceiling, save }: {
@@ -42,8 +43,8 @@ export function LimitPreview({ text, ceiling }: { text: string; ceiling?: Budget
     .map(k => t.budget.labels[k] + " " + limits[k]!.toLocaleString(locale)).join(" · ")}</div>;
 }
 
-export function LoopLimits({ id, budget, running, ceiling, save }: {
-  id: string; budget: LoopBudget; running: boolean; ceiling?: BudgetLimits; save?: (limits: BudgetLimits) => void;
+export function LoopLimits({ id, budget, running, ceiling, save, compact }: {
+  compact?: boolean; id: string; budget: LoopBudget; running: boolean; ceiling?: BudgetLimits; save?: (limits: BudgetLimits) => void;
 }) {
   const [, tick] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -55,24 +56,30 @@ export function LoopLimits({ id, budget, running, ceiling, save }: {
   const current = running ? activeBudget(id) ?? budget : budget;
   const used = consumed(current);
   const near = budgetKeys.some(k => used[k] >= (current.limits[k] ?? Infinity) * 0.8);
-  return <div className="loop-limits">
+  const meters = <>
     <div className="limit-fields">
       {budgetKeys.map(key => {
         const limit = current.limits[key];
         const value = used[key];
         return <span key={key} className="limit-meter">
-          {t.budget.labels[key]} {key === "tokens" && current.estimated && "≈"}
+          <span>{t.budget.labels[key]}</span> <span>{key === "tokens" && current.estimated && "≈"}
           {value.toLocaleString(locale, { maximumFractionDigits: 2 })}
-          {limit && <> / {limit.toLocaleString(locale)}
-            <progress aria-label={t.budget.labels[key]} max={limit} value={Math.min(limit, value)} /></>}
+          {limit && " / " + limit.toLocaleString(locale)}</span>
+          {limit && <progress aria-label={t.budget.labels[key]} max={limit} value={Math.min(limit, value)} />}
         </span>;
       })}
     </div>
-    {near && running && <span role="status" className="warn-text small">{t.budget.near}</span>}
     {save && <details onToggle={e => setEditing(e.currentTarget.open)}>
       <summary>{t.budget.edit}</summary>
       <p className="small muted">{t.budget.local}</p>
       {editing && <LimitEditor value={current.limits} ceiling={ceiling} save={save} />}
     </details>}
+  </>;
+  return <div className="loop-limits">
+    {compact ? <details className="loop-usage">
+      <summary><Icon name="sliders" size={14} />{t.budget.title}<Icon name="chevron" size={13} /></summary>
+      {meters}
+    </details> : meters}
+    {near && running && <span role="status" className="warn-text small">{t.budget.near}</span>}
   </div>;
 }

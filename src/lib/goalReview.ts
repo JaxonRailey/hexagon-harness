@@ -32,7 +32,9 @@ function evidence(chat: Chat, budget: number) {
   const loop = chat.loop!;
   const start = chat.messages.findIndex(m => m.id === loop.startId);
   const fallback = chat.messages.findLastIndex(m => m.role === "user" && !m.loop);
-  const history = chat.messages.slice(Math.max(0, start >= 0 ? start : fallback));
+  const originalIndex = start >= 0 ? start : fallback;
+  const restored = chat.messages.findIndex(m => m.id === loop.restoredAfter);
+  const history = chat.messages.slice(Math.max(0, originalIndex, restored + 1));
   const pending = new Unverified();
   const failures = new Set<string>();
   const calls = new Map<string, string>();
@@ -64,7 +66,7 @@ function evidence(chat: Chat, budget: number) {
     if (budget < 0) break;
     recent.unshift(record);
   }
-  const original = history[0]?.role === "user" && !history[0].loop ? history[0] : undefined;
+  const original = chat.messages[originalIndex];
   const screenshots = history.filter(m => m.toolName === "inspect_page").flatMap(m => m.images ?? []).slice(-2);
   return { request: original ? withAttachments(original) : "", images: [...(original?.images ?? []), ...screenshots],
     recent, omitted: records.length - recent.length, pending: pending.pending, failures, denied };

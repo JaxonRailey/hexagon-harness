@@ -2,6 +2,20 @@ import { pick } from "../i18n";
 import type { AgentsFile, FsEntry, McpServerConfig, SearchHit } from "../types";
 import { fromBase64, toBase64 } from "./bytes";
 
+export interface CheckpointDifference {
+  path: string;
+  current: string | null;
+  saved: string | null;
+}
+
+export interface DataBackup {
+  id: string;
+  version: string;
+  kind: "update" | "manual" | "restore";
+  bytes: number;
+  files: number;
+}
+
 /**
  * Accesso al sistema: nell'app desktop passa dai comandi Rust (con sandbox),
  * nel browser (solo sviluppo dell'interfaccia) usa una simulazione in memoria.
@@ -9,6 +23,10 @@ import { fromBase64, toBase64 } from "./bytes";
 export interface Backend {
   desktop: boolean;
   dataDir(): Promise<string>;
+  listBackups(): Promise<DataBackup[]>;
+  createBackup(): Promise<void>;
+  restoreBackup(id: string): Promise<void>;
+  openBackups(): Promise<void>;
   /** Apre nel file manager la cartella dati o una sua sottocartella. */
   openDataDir(path?: string): Promise<void>;
   openConfig(): Promise<void>;
@@ -38,7 +56,8 @@ export interface Backend {
   killCommand(id: string): Promise<void>;
   onCommandEvent(cb: (event: CommandEvent) => void): Promise<() => void>;
   /** Istantanee della cartella per annullare i comandi (solo app desktop). */
-  snapshotCreate(root: string, chat: string, id: string): Promise<{ complete: boolean; files: number; bytes: number }>;
+  snapshotCreate(root: string, chat: string, id: string): Promise<{ complete: boolean; files: number; bytes: number; skipped: number }>;
+  checkpointFiles(root: string, chat: string, id: string, selected?: CheckpointDifference[], partial?: boolean): Promise<CheckpointDifference[]>;
   snapshotRestore(root: string, chat: string, id: string, dryRun: boolean): Promise<{ restored: string[]; deleted: string[] }>;
   snapshotDelete(chat: string, id: string): Promise<void>;
   /** Apre una pagina di Go Live in una finestra nascosta: rapporto JSON e screenshot PNG in base64 (Windows). */
@@ -86,6 +105,10 @@ async function desktopBackend(): Promise<Backend> {
   return {
     desktop: true,
     dataDir: () => invoke("data_dir"),
+    listBackups: () => invoke("backup_list"),
+    createBackup: () => invoke("backup_create"),
+    restoreBackup: (id) => invoke("backup_restore", { id }),
+    openBackups: () => invoke("backup_open"),
     openDataDir: (path) => invoke("open_data_dir", { path: path ?? null }),
     openConfig: () => invoke("open_config"),
     openMemory: (root, reveal) => invoke("memory_open", { root, reveal }),
@@ -134,6 +157,7 @@ async function desktopBackend(): Promise<Backend> {
     runCommand: (id, root, command) => invoke("cmd_run", { id, root, command }),
     killCommand: (id) => invoke("cmd_kill", { id }),
     snapshotCreate: (root, chat, id) => invoke("snapshot_create", { root, chat, id }),
+    checkpointFiles: (root, chat, id, selected, partial = false) => invoke("checkpoint_files", { root, chat, id, selected: selected ?? null, partial }),
     snapshotRestore: (root, chat, id, dryRun) => invoke("snapshot_restore", { root, chat, id, dryRun }),
     snapshotDelete: (chat, id) => invoke("snapshot_delete", { chat, id }),
     inspectPage: (url, waitMs, screenshot) => invoke("page_inspect", { url, waitMs, screenshot }),
@@ -258,6 +282,10 @@ function browserBackend(): Backend {
     appVersion: async () => "",
     updateUrlOverride: async () => null,
     runUpdate: unsupported,
+    listBackups: unsupported,
+    createBackup: unsupported,
+    restoreBackup: unsupported,
+    openBackups: unsupported,
     mcpStart: unsupported,
     mcpSend: unsupported,
     mcpStop: async () => {},
@@ -265,6 +293,7 @@ function browserBackend(): Backend {
     runCommand: unsupported,
     killCommand: async () => {},
     snapshotCreate: unsupported,
+    checkpointFiles: unsupported,
     snapshotRestore: unsupported,
     snapshotDelete: async () => {},
     inspectPage: unsupported,

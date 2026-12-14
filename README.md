@@ -20,6 +20,26 @@ Gli installer non sono firmati con un certificato del sistema operativo.
 
 ## Funzionalità
 
+### Domande e risposte
+
+In Plan, Build e Loop puoi rispondere con un clic su un suggerimento. Scegli **Risposta personalizzata** per scrivere una risposta libera e premi Invio per inviarla o Maiusc+Invio per andare a capo. Puoi anche rispondere direttamente dalla barra della chat. Su Telegram il pulsante personalizzato lascia la domanda aperta in attesa del messaggio.
+
+Hexagon usa le opzioni fornite dal modello tramite `ask_user` e riconosce anche le alternative più comuni scritte come elenco. Le risposte alle domande lasciano invariate le approvazioni per file, comandi e strumenti.
+
+### Dashboard del loop e checkpoint
+
+Seleziona **Loop** accanto a Plan e Build e invia il tuo obiettivo. Puoi anche scrivere `/loop Prepara una guida introduttiva`. Basta un modello con supporto agli strumenti. La modalità resta nella chat finché non ne scegli un'altra. Loop usa un solo agente, anche senza cartella o skill. Prima di fare modifiche deve registrare il piano con i criteri di accettazione. Se il modello non produce un piano valido entro tre giri, Hexagon mette il loop in pausa.
+
+Per seguire una metodologia specifica, nomina una skill ciclica attiva nel messaggio. Le skill cicliche continuano a funzionare anche da **Build**. Le regole di approvazione restano quelle della chat.
+
+Apri **Dashboard del loop** nella chat per seguire piano, criteri, prove, problemi risolti, tempo attivo e consumi. **Pausa** e **Stop graduale** aspettano la fine dell'operazione in corso. Solo la pausa permette di riprendere direttamente.
+
+Nell'app desktop, con una cartella selezionata, ogni compito accettato genera un checkpoint, anche con verifica disattivata. Hexagon conserva le ultime dieci copie del loop nella cartella dati, fino al prossimo loop della chat. Sono copie locali in chiaro e possono includere segreti. Ogni copia esclude link, cartelle ignorate come `.git` e `node_modules` e file oltre 5 MB. Se gli altri file superano 200 MB totali, il checkpoint viene saltato e compare un avviso.
+
+A loop fermo scegli **Confronta**. Verifica le differenze, incluse eventuali modifiche esterne, seleziona i file e conferma. Nessun file è preselezionato. Il ripristino completo del contenuto confrontato conserva i compiti accettati fino a quel punto. Con una selezione parziale si riparte dal primo compito. La ripresa è manuale. Restano la cronologia e i consumi. Le operazioni esterne alla cartella, come le chiamate ai servizi, non vengono annullate.
+
+### Altre funzioni
+
 - **Più provider insieme.** Va bene qualsiasi servizio compatibile con l'API OpenAI (OpenAI, OpenRouter, Groq, Mistral, Ollama, LM Studio, …), anche più di uno insieme.
 - **Chat** in streaming con Markdown, formule, diagrammi, conteggio dei token, modifica e rigenerazione dei messaggi, allegati (immagini, PDF, DOCX, testo e codice).
 - **Lavoro su una cartella:** il modello legge, cerca e modifica i file ed esegue comandi, in modalità **Plan** o **Build**. Le modifiche si vedono come diff e si possono annullare, anche quelle fatte dai comandi (con limiti di dimensione).
@@ -63,6 +83,18 @@ La cartella dati contiene configurazione, chat, assistenti, skill, knowledge e a
 | Windows | `%APPDATA%\Hexagon\` |
 | macOS | `~/Library/Application Support/Hexagon/` |
 | Linux | `~/.local/share/Hexagon/` |
+
+### Backup e ripristino
+
+In **Impostazioni → Generali → Backup e ripristino** puoi creare un backup, aprire la cartella delle copie e ripristinare i dati selezionando data e versione. Prima di procedere, termina i lavori in corso e chiudi eventuali altre istanze di Hexagon.
+
+Su Windows, quando aggiorni dall'app, Hexagon verifica la firma dell'installer e crea una copia completa della cartella dati. Se la copia o la verifica SHA-256 falliscono, l'installer non parte. Su macOS e Linux il pulsante di aggiornamento crea la copia prima di aprire il sito. Se scarichi direttamente l'installer dal sito, crea prima un backup manuale.
+
+Le copie si trovano nella cartella `Hexagon-backups` accanto a `Hexagon` (su Windows, `%APPDATA%\Hexagon-backups\`). Ogni copia contiene `manifest.json` e la sottocartella `data`. **Le copie contengono anche chiavi API e token in chiaro.** Tienile private. Non scadono automaticamente e occupano spazio sul disco. Per liberare spazio, apri la cartella dei backup e rimuovi solo le vecchie copie numerate che non ti servono.
+
+Il ripristino verifica la copia, conserva lo stato corrente come nuovo backup e riavvia l'app. Ripristina anche le impostazioni di Telegram e le attività pianificate. La versione installata, i progetti esterni e le preferenze della WebView restano invariati.
+
+Se Hexagon non si apre, chiudi tutte le istanze, rinomina la cartella dati attuale per conservarla e copia la sottocartella `data` di un backup affidabile nella posizione originale con il nome `Hexagon`. Verifica che `chats` sia direttamente dentro `Hexagon`. Il recupero manuale non effettua la verifica automatica.
 
 ## Riga di comando
 

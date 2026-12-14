@@ -91,7 +91,7 @@ export interface ChatSchema {
 export interface Features {
   assistants: boolean;
   knowledge: boolean;
-  /** Pulsante Plan/Build; spenta = sempre Build. */
+  /** Mostra Plan accanto a Build e Loop. */
   planMode: boolean;
   multiAgent: boolean;
   /** Richiamo a fine turno se il codice cambiato non è stato verificato. */
@@ -153,7 +153,7 @@ export interface Space {
   updatedAt: number;
 }
 
-export type ChatMode = "plan" | "build";
+export type ChatMode = "plan" | "build" | "loop";
 
 export type ApprovalMode = "ask" | "auto";
 
@@ -433,7 +433,23 @@ export interface LoopBudget {
   estimated?: boolean;
 }
 
+export interface LoopCheckpoint {
+  id: string;
+  root: string;
+  at: number;
+  task: number;
+  files: number;
+  bytes: number;
+  skipped: number;
+}
+
 export interface ChatLoop {
+  /** Presente solo mentre Loop aspetta il piano iniziale. */
+  planningAttempts?: number;
+  checkpoints?: LoopCheckpoint[];
+  checkpointIssue?: "large" | "failed";
+  restoredTask?: number;
+  restoredAfter?: string;
   budget?: LoopBudget;
   /** Finestra di osservazione dello stallo, limitata al compito corrente. */
   watch?: LoopWatch;
@@ -441,7 +457,7 @@ export interface ChatLoop {
   startId?: string;
   revisions?: number;
   review?: GoalReview;
-  /** Cartella della skill ciclica. */
+  /** Cartella della skill ciclica, vuota per il loop generico. */
   skill: string;
   goal: string;
   /** Giri fatti. */

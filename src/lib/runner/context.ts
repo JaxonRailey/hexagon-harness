@@ -41,6 +41,7 @@ export async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
   await mcp.ensure(eff.mcpServers);
   const allowCommands = o.config.allowCommands !== false && b.desktop;
   const mode = chatMode(turn.chat, o.config);
+  const askUser = o.task ? undefined : o.askUser;
   const canInspect = on.goLive && b.desktop && !!o.onLiveStarted;
 
   // Memoria: accesa nelle Impostazioni e non spenta nella chat. Si legge sempre (anche nelle attività),
@@ -64,7 +65,7 @@ export async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
     mode,
     allowCommands,
     confirm: o.confirm,
-    askUser: o.askUser,
+    askUser,
     memory: memoryTools,
     memoryConfirm: o.config.memoryConfirm,
     loop: loopTools,
@@ -88,10 +89,11 @@ export async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
       workspace: eff.workspace,
       mode,
       canRunCommands: allowCommands,
-      canAsk: mode === "plan" && !!o.askUser,
+      canAsk: !!askUser,
       canInspect,
       memory: memoryRead && { ...memoryRead, canEdit: !!memoryTools },
-      loop: loopRun && loopSkill ? { skill: loopSkill.name, goal: loopRun.goal, body: loopSkill.body } : undefined,
+      loop: loopRun ? { skill: loopSkill?.name ?? "", goal: loopRun.goal, body: loopSkill?.body ?? "",
+        planning: loopRun.planningAttempts !== undefined } : undefined,
       ctx: { skills: eff.skills },
       ...extra,
     });
@@ -101,7 +103,7 @@ export async function prepare(o: SendOptions, turn: Turn, allowLoop = false) {
   const schema = on.schema && !o.task && schemaActive(turn.chat.schema) ? responseFormat(turn.chat.schema) : undefined;
   const request = { provider: o.provider, model: o.model, params, maxSteps: o.config.maxSteps, contextWindow };
 
-  return { docs, toolbox, verifier, system, request, responseFormat: schema, loopReady: !loopRun || !!loopSkill, notebook, useMemory };
+  return { docs, toolbox, verifier, system, request, responseFormat: schema, loopReady: !loopRun?.skill || !!loopSkill, notebook, useMemory };
 }
 
 /** Le restrizioni del singolo agente si applicano per ultime, anche quando disabilitano uno strumento. */

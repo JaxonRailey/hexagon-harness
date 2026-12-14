@@ -1,3 +1,4 @@
+mod backup;
 mod cmd;
 mod commands;
 pub mod headless;
@@ -73,12 +74,17 @@ pub fn run() {
             live::live_stop,
             live::live_list,
             snapshot::snapshot_create,
+            snapshot::checkpoint_files,
             snapshot::snapshot_restore,
             snapshot::snapshot_delete,
             inspect::page_inspect,
             remote::keep_awake,
             remote::set_close_to_tray,
             update::update_run,
+            backup::backup_list,
+            backup::backup_create,
+            backup::backup_restore,
+            backup::backup_open,
             update::update_manifest_override,
             update::update_configured,
             headless::cli_job,

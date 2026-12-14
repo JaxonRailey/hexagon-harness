@@ -4,6 +4,7 @@ import type { AppConfig, Chat, ConfirmRequest } from "../types";
 // Telegram finto: si registrano le chiamate; la cartella dati è una mappa in memoria.
 const calls: { method: string; body: Record<string, unknown> }[] = [];
 const files = new Map<string, string>();
+let askOnce = false;
 let nextMessage = 100;
 vi.mock("./backend", () => ({
   backend: async () => ({
@@ -28,6 +29,11 @@ vi.mock("./backend", () => ({
 vi.mock("./llm", async (orig) => ({
   ...(await orig<typeof import("./llm")>()),
   async *streamChat() {
+    if (askOnce) {
+      askOnce = false;
+      yield { content: "Quale tema?\n- Chiaro\n- Scuro" };
+      return;
+    }
     yield { content: "Fatto: **tutto** ok", finishReason: "stop" };
   },
 }));
@@ -92,8 +98,24 @@ const code = (bot: InstanceType<typeof TelegramBot>) => {
 };
 
 beforeEach(() => {
+  askOnce = false;
   calls.length = 0;
   files.clear();
+});
+
+it("Telegram permette di scegliere una risposta personalizzata senza inviare il pulsante come risposta", async () => {
+  const { bot, chats } = setup(true);
+  askOnce = true;
+  await bot.handle(msg(PHONE, "Scegli un tema"));
+  await vi.waitFor(() => expect(sent().some(s => s.includes("Quale tema?"))).toBe(true));
+  const request = calls.find(c => String(c.body.text).includes("Quale tema?"))!;
+  const buttons = (request.body.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard;
+  expect(buttons.map(b => b[0].text)).toEqual(["Chiaro", "Scuro", "Risposta personalizzata"]);
+  await bot.handle(press(PHONE, buttons[2][0].callback_data));
+  await bot.handle(msg(PHONE, "Usa il tema di sistema"));
+  await bot.idle();
+  expect(chats[0].messages.find(m => m.toolName === "ask_user")?.content).toContain("Usa il tema di sistema");
+  bot.stop();
 });
 
 describe("abbinamento", () => {

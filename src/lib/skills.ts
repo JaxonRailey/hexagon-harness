@@ -63,10 +63,10 @@ export async function deleteSkill(folder: string): Promise<void> {
 }
 
 /** Elenco delle skill da mettere nel system prompt: solo nome e descrizione. */
-export function skillsPrompt(skills: Skill[]): string {
+export function skillsPrompt(skills: Skill[], inLoop = false): string {
   if (!skills.length) return "";
   return (
     t.prompt.skills +
-    skills.map((s) => `- **${s.name}**: ${s.description || t.prompt.skillNoDescription}${s.loop ? t.prompt.skillCyclic : ""}`).join("\n")
+    skills.map((s) => `- **${s.name}**: ${s.description || t.prompt.skillNoDescription}${s.loop ? (inLoop ? t.prompt.skillOptional : t.prompt.skillCyclic) : ""}`).join("\n")
   );
 }

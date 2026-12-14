@@ -5,6 +5,7 @@ import { UPDATE_PUBLIC_KEY } from "../lib/updater";
 import { errorText } from "../lib/ui";
 import { useApp } from "../state";
 import { Icon } from "./Icon";
+import { BackupSection } from "./BackupSection";
 
 /** Impostazioni → Aggiornamenti: versione, controllo all'avvio, controllo manuale. */
 export function UpdateSection() {
@@ -33,6 +34,7 @@ export function UpdateSection() {
   };
 
   return (
+    <>
     <section className="section">
       <h2>{t.update.section}</h2>
       {!app.desktop ? (
@@ -71,5 +73,7 @@ export function UpdateSection() {
         </>
       )}
     </section>
+    {app.desktop && <BackupSection />}
+    </>
   );
 }

@@ -55,6 +55,8 @@ interface PendingConfirm {
 }
 
 interface AppState {
+  maintenance: string;
+  maintain(message: string, action: () => Promise<void>, restart?: boolean): Promise<void>;
   desktop: boolean;
   view: View;
   setView(v: View): void;
@@ -204,6 +206,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [config.memoryDefault, config.autoApproveDefault]);
   const [running, setRunningIds] = useState<Set<string>>(new Set());
   const controllers = useRef(new Map<string, AbortController>());
+  const [maintenance, setMaintenance] = useState("");
+  const maintain = useCallback(async (message: string, action: () => Promise<void>, restart = false) => {
+    if (controllers.current.size || store.maintaining) throw new Error(t.update.waitRunning);
+    setMaintenance(message);
+    try {
+      await store.maintainData(action, restart);
+    } finally {
+      if (!store.maintaining) setMaintenance("");
+    }
+  }, []);
   const [queue, setQueue] = useState<PendingConfirm[]>([]);
 
   const reloadAssistants = useCallback(async () => setAssistants(await store.listAssistants()), []);
@@ -500,6 +512,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (task: ScheduledTask) => {
       // Una attività alla volta: le esecuzioni si mettono in coda.
       const job = taskQueue.current.then(async () => {
+        if (store.maintaining) return;
         const controller = new AbortController();
         setRunningTasks((s) => new Set(s).add(task.id));
         setRunning(task.chatId, controller);
@@ -677,7 +690,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      desktop, view, setView, config, configErrors, saveConfig, reloadConfig,
+      desktop, maintenance, maintain, view, setView, config, configErrors, saveConfig, reloadConfig,
       models, providerErrors, providerAlerts, retryingProviders, modelsLoading, refreshModels, retryProvider, ignoreProvider,
       assistants, reloadAssistants, knowledge, reloadKnowledge, skills, reloadSkills,
       chats, reloadChats, tasks, reloadTasks, runTaskNow, runningTasks,
@@ -688,7 +701,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       telegram, telegramNewCode, telegramReconnect, telegramUnpair, telegramNotice, clearTelegramNotice,
       update, checkForUpdate, dismissUpdate, toggleSidebar,
     }),
-    [desktop, view, config, configErrors, saveConfig, reloadConfig, models, providerErrors, providerAlerts, retryingProviders, modelsLoading,
+    [desktop, maintenance, maintain, view, config, configErrors, saveConfig, reloadConfig, models, providerErrors, providerAlerts, retryingProviders, modelsLoading,
       refreshModels, retryProvider, ignoreProvider, assistants, reloadAssistants, knowledge, reloadKnowledge, skills, reloadSkills, chats,
       reloadChats, tasks, reloadTasks, runTaskNow, runningTasks, current, setCurrent, updateChat, newChat, openChat,
       removeChat, renameChat, running, runningSince, setRunning, liveServers, goLive, stopLive, noteLive, stop, confirm, queue,

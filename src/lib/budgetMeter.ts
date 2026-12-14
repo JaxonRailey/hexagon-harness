@@ -13,6 +13,14 @@ export function loopPausing(id: string) {
   return active.get(id)?.pausing ?? false;
 }
 
+export function finishAfterOperation(id: string) {
+  active.get(id)?.finish();
+}
+
+export function loopFinishing(id: string) {
+  return active.get(id)?.finishing ?? false;
+}
+
 export function changeActiveBudget(id: string, limits: BudgetLimits) {
   const meter = active.get(id);
   if (!meter) return false;
@@ -29,6 +37,13 @@ export class BudgetMeter {
   private inFlight = 0;
   readonly signal: AbortSignal;
   stopped?: BudgetKey;
+  finishing = false;
+
+  finish() {
+    if (!this.running || this.pausing) return;
+    this.finishing = true;
+    this.clock.abort();
+  }
 
   constructor(private id: string, parent: AbortSignal, private ceiling: BudgetLimits | undefined,
     private changed: (persist: boolean) => Promise<void>) {

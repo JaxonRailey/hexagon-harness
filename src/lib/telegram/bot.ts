@@ -274,7 +274,7 @@ export class TelegramBot {
       }
       case "plan":
       case "build": {
-        if (!store.features(snap.config).planMode) return this.reply(chatId, t.telegram.planOff);
+        if (name === "plan" && !store.features(snap.config).planMode) return this.reply(chatId, t.telegram.planOff);
         const chat = await this.activeChat();
         await this.saveChatPatch(chat, { mode: name === "plan" ? "plan" : undefined });
         return this.reply(chatId, name === "plan" ? t.telegram.planOn : t.telegram.buildOn);
@@ -371,6 +371,7 @@ export class TelegramBot {
     this.state.activeChat = chat.id;
     await store.saveTelegramState(this.state);
 
+    if (store.maintaining) return this.reply(tgChat, t.telegram.busy);
     const controller = new AbortController();
     this.deps.setRunning(chat.id, controller);
     if (!liveApproval.has(chat.id)) liveApproval.set(chat.id, chat.approval ?? "ask");
@@ -501,6 +502,7 @@ export class TelegramBot {
     return new Promise<string>((resolve, reject) => {
       let messageId: number | undefined;
       const done = (text: string) => {
+        signal?.removeEventListener("abort", cancel);
         this.pending.delete(id);
         if (this.pendingText === finish) this.pendingText = null;
         if (messageId) {
@@ -511,16 +513,27 @@ export class TelegramBot {
         done(text);
         resolve(text);
       };
-      signal?.addEventListener("abort", () => {
+      const cancel = () => {
         done(t.telegram.cancelled);
         reject(new DOMException("Interrotto", "AbortError"));
-      }, { once: true });
-      this.pending.set(id, (v) => finish(q.options[Number(v)] ?? v));
+      };
+      if (signal?.aborted) return cancel();
+      signal?.addEventListener("abort", cancel, { once: true });
+      this.pending.set(id, (v) => {
+        if (!v) return cancel();
+        if (v === "custom") {
+          void this.reply(tgChat, t.chat.askOther);
+          return;
+        }
+        const option = q.options[Number(v)];
+        if (option) finish(option);
+      });
       this.pendingText = finish;
       const buttons: TgButton[][] = q.options.map((o, i) => [{ text: o.slice(0, 60), callback_data: `p:${id}:${i}` }]);
+      buttons.push([{ text: t.chat.askCustom, callback_data: `p:${id}:custom` }]);
       void this.api.sendMessage(tgChat, `<b>${escapeHtml(q.question)}</b>\n\n${escapeHtml(t.telegram.askHint)}`, { html: true, buttons })
         .then((m) => (messageId = m.message_id))
-        .catch(() => {});
+        .catch(cancel);
     });
   }
 

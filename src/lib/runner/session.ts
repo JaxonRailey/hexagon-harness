@@ -4,7 +4,7 @@ import { saveChat } from "../storage";
 import { BudgetMeter } from "../budgetMeter";
 import type { SendOptions } from "./turn";
 
-/** I contatori partono da loop_start. L'invio interattivo che decide di avviarlo resta fuori. */
+/** In Loop si conta anche la pianificazione. In Build si parte dalla chiamata a loop_start. */
 export async function budgetSession(o: SendOptions, resume: boolean, run: (options: SendOptions) => Promise<Chat>) {
   let latest = o.chat;
   const snapshot = (chat: Chat): Chat => {
@@ -35,6 +35,12 @@ export async function budgetSession(o: SendOptions, resume: boolean, run: (optio
   };
   try {
     const final = snapshot(await run(options));
+    if (meter.finishing && final.loop && final.loop.status !== "done") {
+      const ended: Chat = { ...final, loop: { ...final.loop, status: "done", reason: "user", review: undefined } };
+      o.onUpdate(ended);
+      await saveLoop(o, ended);
+      return ended;
+    }
     if (meter.stopped && final.loop && final.loop.status !== "done" && final.loop.reason !== "budget") {
       const paused = stopLoop(o, final, "budget", t.budget.stop[meter.stopped]);
       await saveLoop(o, paused);

@@ -24,11 +24,35 @@ export function newId(): string {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+const pendingWrites = new Set<Promise<unknown>>();
+
+export let maintaining = false;
+
+/** Aspetta le scritture già accodate, incluso l'indice delle chat. */
+export async function maintainData(action: () => Promise<void>, restart: boolean) {
+  if (maintaining) throw new Error(t.update.waitRunning);
+  maintaining = true;
+  try {
+    // La coda ordinaria continua dopo un errore. Un backup deve invece segnalare
+    // anche un salvataggio fallito mentre stava aspettando il proprio turno.
+    const pending = [...pendingWrites];
+    await serial(async () => {
+      await Promise.all(pending);
+      await action();
+    });
+    maintaining = restart;
+  } catch (e) {
+    maintaining = false;
+    throw e;
+  }
+}
 
 /** Esegue le scritture una alla volta, così gli indici non si sovrascrivono a vicenda. */
 function serial<T>(job: () => Promise<T>): Promise<T> {
   const next = queue.then(job, job);
-  queue = next.catch(() => {});
+  pendingWrites.add(next);
+  const done = () => { pendingWrites.delete(next); };
+  queue = next.then(done, done);
   return next;
 }
 
@@ -466,12 +490,15 @@ export async function loadChat(id: string): Promise<Chat | null> {
 }
 
 export function saveChat(chat: Chat): Promise<void> {
-  return serial(async () => {
-    await writeJson(`chats/${chat.id}.json`, chat);
-    const index = (await listChats()).filter((c) => c.id !== chat.id);
-    index.push(summarize(chat));
-    await writeJson(CHAT_INDEX, index);
-  });
+  return serial(() => persistChat(chat));
+}
+
+/** Da chiamare nella coda di saveChat oppure dentro maintainData. */
+export async function persistChat(chat: Chat) {
+  await writeJson(`chats/${chat.id}.json`, chat);
+  const index = (await listChats()).filter((c) => c.id !== chat.id);
+  index.push(summarize(chat));
+  await writeJson(CHAT_INDEX, index);
 }
 
 export function deleteChat(id: string): Promise<void> {
